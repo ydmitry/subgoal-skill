@@ -48,12 +48,12 @@ class CliTest(unittest.TestCase):
         self.assertIn("pre-check: exit 1\n", out)
         self.assertIn("plan: none (a run with a check has no planner)", out)
         self.assertNotIn("the worker's own chat is continued", out)
-        out = self.cli("--dir", str(self.dir), "--goal", "Say hi.", "--same-session", "--dry-run")[1]
+        out = self.cli("--dir", str(self.dir), "--goal", "Say hi.", "--same-session", "--plan", "--dry-run")[1]
         self.assertIn(f"plan: a read-only session before step 1\nplanner: {ClaudeCode(edit=False, records=self.records).describe()}\n", out)   # shown before the yes
         self.assertIn("later steps: the worker's own chat is continued (--same-session)", out)
         self.assertEqual(list(self.dir.iterdir()), [])
-        out = self.cli("--dir", str(self.dir), "--goal", "Say hi.", "--check", "exit 1", "--no-plan", "--dry-run")[1]
-        self.assertIn("plan: none (--no-plan)", out)
+        out = self.cli("--dir", str(self.dir), "--goal", "Say hi.", "--dry-run")[1]
+        self.assertIn("plan: none (--plan adds a read-only session before step 1)", out)
         self.assertNotIn("planner:", out)
 
     def test_X1b_a_dry_run_says_when_the_check_already_passes(self):
@@ -74,7 +74,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(Limits().max_iterations, 4)
         with mock.patch("subgoal.cli.run_loop") as run_loop:
             run_loop.return_value.stop_reason = StopReason.GOAL_MET
-            self.cli("--dir", str(self.dir), "--goal", "g", "--check", "true", "--model", "w", "--judge-model", "j")
+            self.cli("--dir", str(self.dir), "--goal", "g", "--check", "true", "--plan", "--model", "w", "--judge-model", "j")
         self.assertEqual(run_loop.call_args.args[4].max_iterations, 4)
         plan = run_loop.call_args.kwargs["plan"]
         self.assertEqual((plan.edit, plan.argv[plan.argv.index("--model") + 1]), (False, "j"))
@@ -107,7 +107,7 @@ class CliTest(unittest.TestCase):
         def built(*argv):
             with mock.patch("subgoal.cli.run_loop") as run_loop:
                 run_loop.return_value.stop_reason = StopReason.GOAL_MET
-                self.assertEqual(self.cli("--dir", str(self.dir), "--goal", "g", "--judge", *argv)[0], 0)
+                self.assertEqual(self.cli("--dir", str(self.dir), "--goal", "g", "--judge", "--plan", *argv)[0], 0)
             return run_loop.call_args.args[3], run_loop.call_args.kwargs["judge"], run_loop.call_args.kwargs["plan"]
         worker, judge, plan = built("--provider", "opencode", "--model", "a/b", "--judge-provider", "claude-code")
         self.assertEqual((type(worker), type(judge), plan), (OpenCode, ClaudeCode, judge))
@@ -119,17 +119,19 @@ class CliTest(unittest.TestCase):
         self.assertEqual((type(judge), judge.argv[judge.argv.index("--model") + 1]), (OpenCode, "a/b"))   # default: the worker's
         self.assertIn("--judge-provider", self.cli("--help")[1])
 
-    def test_X6_the_planner_is_on_unless_no_plan(self):
-        for argv, planner in (([], True), (["--judge"], True), (["--no-plan"], False), (["--check", "true"], True),
-                              (["--check", "true", "--no-plan"], False)):
+    def test_X6_the_planner_is_off_unless_plan(self):
+        for argv, planner in (([], False), (["--judge"], False), (["--plan"], True), (["--judge", "--plan"], True),
+                              (["--no-plan"], False), (["--plan", "--no-plan"], False), (["--no-plan", "--plan"], True),
+                              (["--check", "true"], False)):       # --no-plan: an older command line still means the same
             with mock.patch("subgoal.cli.run_loop") as run_loop:
                 run_loop.return_value.stop_reason = StopReason.GOAL_MET
                 self.assertEqual(self.cli("--dir", str(self.dir), "--goal", "g", *argv)[0], 0)
             plan = run_loop.call_args.kwargs["plan"]
             self.assertEqual(plan is not None, planner, argv)
             self.assertTrue(plan is None or not plan.edit)                      # the planner has no edit tools
-        self.assertIn("plan: a read-only session", self.cli("--dir", str(self.dir), "--goal", "g", "--dry-run")[1])
-        self.assertIn("plan: none (--no-plan)", self.cli("--dir", str(self.dir), "--goal", "g", "--no-plan", "--dry-run")[1])
+        self.assertIn("plan: a read-only session", self.cli("--dir", str(self.dir), "--goal", "g", "--plan", "--dry-run")[1])
+        self.assertIn("plan: none (--plan adds", self.cli("--dir", str(self.dir), "--goal", "g", "--no-plan", "--dry-run")[1])
+        self.assertIn("one step runs and nothing verifies it", " ".join(self.cli("--help")[1].split()))
 
     def test_X7_no_check_and_no_judge_is_one_unchecked_step(self):
         code, out = self.cli("--dir", str(self.dir), "--goal", "Fix the bug.", "--dry-run")
@@ -216,7 +218,7 @@ class CliTest(unittest.TestCase):
             self.assertEqual(records_home(Path("/work/my app")), Path("/data/subgoal/-work-my app"))
         with mock.patch.dict(os.environ, XDG_DATA_HOME=""):
             self.assertEqual(records_home(Path("/w")), Path.home() / ".local/share/subgoal/-w")
-        out = self.cli("--dir", str(self.dir), "--goal", "Say hi.", "--judge", "--dry-run")[1]
+        out = self.cli("--dir", str(self.dir), "--goal", "Say hi.", "--judge", "--plan", "--dry-run")[1]
         self.assertIn(f"rewrite {self.records}/<run-id>/notes.md in full", out)
         self.assertEqual(out.count(f"--add-dir {self.records} "), 3)                # the worker, the planner and the judge may reach them
         self.assertNotIn(".subgoal", out)

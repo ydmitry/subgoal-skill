@@ -120,7 +120,7 @@ Which to use (my evaluations behind each choice are in the bullets below):
 - **A command can tell** (tests, a build, a script): `--check CMD`. With the default provider the worker may then run
   only that command and simple file commands, plus the Claude Code permission rules you add with `--allow`, such as
   `--allow 'Bash(pytest:*)'`.
-- **Code with no test to aim at:** no flag (a plan and one step); then run the tests and read the diff yourself. A
+- **Code with no test to aim at:** no flag (one step); then run the tests and read the diff yourself. A
   test that a session writes for you needs your reading and approval before a `--check` relies on it.
 - **A page or a document:** `--judge` with an Opus judge, and a `--check` first for what a command can tell (for a
   page made with the illustrate skill, its `gates.py`). In my tests on HTML pages with a Haiku worker, the command
@@ -134,7 +134,7 @@ Which to use (my evaluations behind each choice are in the bullets below):
   tests:
   ```
   python3 -m subgoal --dir DIR --goal-file GOAL.md --model claude-haiku-5-5 --judge --judge-model claude-opus-5-5 \
-    --check "python3 ILLUSTRATE/scripts/gates.py page.html" --allow Bash --max-iterations 2 --no-plan
+    --check "python3 ILLUSTRATE/scripts/gates.py page.html" --allow Bash --max-iterations 2
   ```
 - **Parts no command can tell, or how the work was done** (a goal that names a skill): `--judge`, with
   `--judge-model claude-opus-5-5`: without one the judge is the worker's model, and on pages, after the page checks,
@@ -155,9 +155,11 @@ Which to use (my evaluations behind each choice are in the bullets below):
   or could not verify usually is. Earlier versions re-planned in a read-only session after the same failure twice
   and stopped as `stuck` if that did not help. In my tests it fired only on a check built to stay red and changed
   no outcome, at about three times the cost of those runs, so it was removed.
-- **No `--check`** (the default) runs a read-only plan and **one** worker step, then ends as
+- **No `--check`** (the default) runs **one** worker step, then ends as
   `unchecked` (exit 0): nothing verified the result, so run the tests and read the diff yourself. The worker is
-  told that nothing checks it and to keep testing its own change until it finds no more problems. Why no loop:
+  told that nothing checks it and to keep testing its own change until it finds no more problems. Until
+  November 2026 the default also made a read-only plan first (now `--plan`); the tests below ran it that way,
+  and "the default" in them means a plan and one step. Why no loop:
   in my tests a loop whose finish line was a model's opinion did not beat this. On five hard bug-fix tasks with
   Haiku, five runs each, a plan plus one call passed the hidden tests in 9 of 25 runs, one plain call in 3, and
   a loop with a Haiku judge in 2: the judge said "met" to every wrong fix (23 of 23). A tiny sample, not a
@@ -175,15 +177,17 @@ Which to use (my evaluations behind each choice are in the bullets below):
   failed the hidden tests (4 of them on two tasks that no run of any kind passed): a test written from a short
   issue has the issue's gaps, and a loop aimed at it stops once it passes. With the Opus judge asked after that
   check, 10 runs passed their written test and failed the hidden tests, and the judge said "met" on 9 of them.
-  Those loops had no plan, while the default plans first, so I ran them again with the default's read-only planner
+  Those loops had no plan, while the default then planned first, so I ran them again with the default's read-only planner
   step before step 1, twice per task, the check arms with the same written tests and on a copy of subgoal changed to
   plan before a check too (subgoal itself does not). An Opus plan raised the Opus judge loop from 17 to 21 and the
   check with the judge from 16 to 20 (4 each, at the bar, against the earlier round's runs); a Haiku plan raised the
   check alone from 17 to 18. None beat the default's 19 by the gap of 4. The default with an Opus plan
-  (`--judge-model claude-opus-5-5` and no `--judge`: the planner runs on the judge model) passed 22, and 22 again
+  (now `--plan --judge-model claude-opus-5-5` and no `--judge`: the planner runs on the judge model) passed 22, and 22 again
   against the default's 19 in two more runs per task: over the four runs per task, 44 against 38 of 52, ahead on the
   same three tasks and behind on none, but under the gap of 8 set in advance for 52 runs, so not shown to help, at
-  $0.22 a run against $0.05. Neither loop added a pass on top of an Opus plan. So for
+  $0.22 a run against $0.05. Neither loop added a pass on top of an Opus plan. Last, the plan itself against no
+  plan, a Haiku planner, four runs per task: 37 of 52 both ways, the same count on every task, and the plan cost a
+  quarter more ($0.056 against $0.044 a run) and took a third longer. That is why the plan is now opt-in. So for
   code with no tests, use the default and read the diff; if a session writes the test, read it against the issue
   and approve it before a `--check` relies on it.
 - **`--judge`** loops on a judge instead: one more fresh agent session with no edit tools. It
@@ -244,13 +248,14 @@ Which to use (my evaluations behind each choice are in the bullets below):
   and by its count 18 of 19 pages were correct against 16 of 20 (the page from the run that loaded my setup left
   out). But its pass misses real errors: on the checks-alone pages it found 4 of 10 errors that it confirmed as real
   when pointed at them, and counting the other 6 brings that arm to 13 of 20.
-- **The plan.** With no `--check`, a read-only session of the judge model (`--judge-model`, else `--model`) first
+- **The plan.** With `--plan` and no `--check`, a read-only session of the judge model (`--judge-model`, else `--model`) first
   reads the folder and writes
   a plan to `plan.md` in the records: the parts the goal covers, suspected defects with file and line, the
   cases workers tend to skip (modifier keys, empty or repeated input, a reset from a state with progress,
   real random values), and one way to verify each part. Only the worker gets it; the judge goes by the goal
-  and the files. It names no steps and no order. A failed planning call only means no plan; `--no-plan` skips it.
-  It costs one extra read-only session per run. With `--check` there is no plan.
+  and the files. It names no steps and no order. A failed planning call only means no plan.
+  It costs one extra read-only session per run. With `--check` there is no plan. `--no-plan`, the default now, is
+  still accepted, so an older command line means what it did.
 - **A goal that names a skill** ("use the tiny skill to create hello.txt"), with `--judge`, is
   judged on how the work was done, not only on the result. After each step the loop writes the worker's tool calls
   to `NN/trace.md` in the records, one line per call, in order (`Skill tiny`, `Bash ls`,
@@ -361,7 +366,7 @@ Every run ends with exactly one named stop reason and an exit code:
 | Stop reason | Meaning | Exit code |
 |---|---|---|
 | `goal_met` | The check exited 0, or the judge said met; with both, the check exited 0 and then the judge said met. | 0 |
-| `unchecked` | No `--check` and no `--judge`: one planned step ran and nothing verified it. | 0 |
+| `unchecked` | No `--check` and no `--judge`: one step ran and nothing verified it. | 0 |
 | `check_already_passes` | The check exited 0 before any step, so it cannot tell done from not done. No step ran. (Not with `--judge`, which then decides.) | 2 |
 | `out_of_iterations` | All N worker calls were made (default 4). | 1 |
 | `out_of_time` | The wall-clock limit was reached (default 30 minutes). | 1 |

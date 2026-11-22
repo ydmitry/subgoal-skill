@@ -30,7 +30,7 @@ def parse_args(argv=None):
     goal.add_argument("--goal", metavar="TEXT", help="the goal, as text")
     goal.add_argument("--goal-file", type=Path, metavar="PATH", help="a file that holds the goal")
     p.add_argument("--check", metavar="CMD", help="shell command run in DIR; 0 = met. Without it (and without --judge) "
-                   "one planned step runs and nothing verifies it")
+                   "one step runs and nothing verifies it")
     p.add_argument("--judge", action="store_true", help="a judge (an agent with no edit tools that may run commands in DIR) "
                    "decides after each step, with --check only once it exits 0; its 'met' is an opinion")
     p.add_argument("--max-iterations", type=int, default=4, metavar="N", help="default 4")
@@ -42,7 +42,8 @@ def parse_args(argv=None):
     p.add_argument("--judge-model", metavar="NAME", help="model for the judge and the planner; default: --model, on the same tool")
     p.add_argument("--provider", choices=PROVIDERS, default="claude-code", help="the worker's tool; default claude-code")
     p.add_argument("--judge-provider", choices=PROVIDERS, help="the judge's and the planner's tool; default: --provider")
-    p.add_argument("--no-plan", action="store_true", help="no read-only plan before step 1 (a run with --check never has one)")
+    p.add_argument("--plan", action="store_true", help="a read-only plan before step 1 (never with --check); default: none")
+    p.add_argument("--no-plan", dest="plan", action="store_false", help=argparse.SUPPRESS)      # the default now; older lines
     p.add_argument("--same-session", action="store_true", help="later steps continue the worker's chat with what the check or the judge said")
     p.add_argument("--dry-run", action="store_true", help="print the provider commands and the prompts; no call, no run folder")
     file = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config", "subgoal", "flags")
@@ -79,8 +80,8 @@ def main(argv=None):
         print(args.defaults + "DRY RUN: no agent call, no run folder." + (f" Your check ran once as the pre-check: exit {last}{warn}" if last else ""))
         print(f"provider: {provider.describe()}\n\nfirst prompt:\n")
         print(build_prompt(args.goal, args.check, args.protect, records / "<run-id>" / "notes.md", "", last, judged=bool(judge)))
-        print("\nplan: none (--no-plan)" if args.no_plan else "\nplan: none (a run with a check has no planner)" if last else
-              f"\nplan: a read-only session before step 1\nplanner: {readonly.describe()}")
+        print("\nplan: none (a run with a check has no planner)" if last else f"\nplan: a read-only session before step 1\n"
+              f"planner: {readonly.describe()}" if args.plan else "\nplan: none (--plan adds a read-only session before step 1)")
         print("later steps: the worker's own chat is continued (--same-session)" * args.same_session)
         if judge:
             print(f"\njudge: {judge.describe()}\n\njudge prompt, after each step{' whose check exits 0' * bool(last)}:\n")
@@ -88,4 +89,4 @@ def main(argv=None):
         return 0
     limits = Limits(args.max_iterations if args.check is not None or judge else 1, args.max_minutes * 60, args.max_tokens)
     return run_loop(args.goal, args.check, args.dir, provider, limits, args.protect, judge=judge,
-                    plan=None if args.no_plan else readonly, same_session=args.same_session).stop_reason.exit_code
+                    plan=readonly if args.plan else None, same_session=args.same_session).stop_reason.exit_code
