@@ -1,6 +1,6 @@
 ---
 name: subgoal
-description: Use for a task in a folder that needs more than a few tool calls and should end at a finish line the agent cannot talk past. It runs a coding agent (Claude Code or opencode) headless under a hard budget and keeps a record of every step. With a check command (ideally a test suite) done means the command exits 0, and a fresh session follows only while it still fails. With no check it makes a plan and runs one step that nothing verifies, unless --judge asks a model for its opinion after each step. With both, the judge is asked once the check passes.
+description: Use for a task in a folder that needs more than a few tool calls and should end at a finish line the agent cannot talk past. It runs a coding agent (Claude Code or opencode) headless under a hard budget and keeps a record of every step. With a check command (ideally a test suite) done means the command exits 0, and a fresh session follows only while it still fails. With no check it runs one step that nothing verifies (--plan adds a read-only plan first), unless --judge asks a model for its opinion after each step. With both, the judge is asked once the check passes.
 ---
 
 # subgoal: a bounded loop toward a checkable goal
