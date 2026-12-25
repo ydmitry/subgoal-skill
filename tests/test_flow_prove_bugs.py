@@ -1,0 +1,241 @@
+"""flow/flows/prove-bugs: agents claim bugs, a failing test proves each, the user chooses, others fix. The harness is that of test_flow.py."""
+import json
+import sqlite3
+import unittest
+
+import test_flow
+
+CALC = "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n\n\ndef neg(a):\n    return a\n"
+HEAD = "import unittest\nimport calc\n\n\nclass T(unittest.TestCase):\n"
+ARGS = {"look": ["calc.py"], "test": "test_{id}.py", "run": "python3 -m unittest -q"}
+AGENTS = f"""
+    HEAD, BUGS = {HEAD!r}, {{"add_subtracts": "    def test(self): self.assertEqual(calc.add(2, 2), 4)\\n",
+        "neg_keeps_sign": "    def test(self): self.assertEqual(calc.neg(2), -2)\\n", "mul_is_wrong": "    def test(self): self.assertEqual(calc.mul(2, 3), 6)\\n"}}
+    look, prove, fix = "Look for bugs here" in P, "Somebody claims a bug" in P, P.count("Fix this bug in") > 0
+    def found(*names): return "```json\\n" + json.dumps({{"bugs": [{{"name": n, "file": "calc.py", "claim": n + "!", "fails_when": "2"}} for n in names]}}) + "\\n```"
+    def usual():
+        global text
+        if look: text = found("Add subtracts", "neg keeps sign", "mul is wrong") if "(none yet)" in P else found()
+        elif prove and row == "mul_is_wrong": note("skip", "2 * 3 is 6")
+        elif prove: write(f"test_{{row}}.py", HEAD + BUGS[row]); note("done", "it fails")
+        elif row == "add_subtracts": write("calc.py", Path("calc.py").read_text().replace("a - b", "a + b"))
+        elif row == "neg_keeps_sign": write("calc.py", Path("calc.py").read_text().replace("return a\\n", "return -a\\n"))
+"""
+
+
+class ProveBugs(test_flow.FlowCase):
+    def setUp(self):
+        super().setUp()
+        (self.repo / "calc.py").write_text(CALC)
+        (self.repo / "test_ok.py").write_text(HEAD + "    def test_mul(self): self.assertEqual(calc.mul(1, 3), 3)\n")
+        (self.repo / ".gitignore").write_text("__pycache__/\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "calc")
+
+    def env(self):                          # a fake agent is fast: a change of the same size in the same second would run old bytecode
+        return super().env() | {"PYTHONDONTWRITEBYTECODE": "1"}
+
+    def start(self, act="usual()", **args):
+        self.claude(test_flow.textwrap.dedent(AGENTS) + test_flow.textwrap.dedent(act))
+        return self.flow("run", "prove-bugs", "--dir", self.repo, "--args", json.dumps(ARGS | args))
+
+    def answer(self, words):
+        return self.flow("resume", self.out["run"], "--answer", words)
+
+    def take_patch(self):
+        self.git("apply", self.out["patch"])
+        self.git("add", "-A")
+        self.git("commit", "-qm", "taken")
+
+    def book(self, sql):
+        path = next((self.top / "data").rglob("bugs.sqlite"))
+        db = sqlite3.connect(path)
+        try:
+            return db.execute(sql).fetchall()
+        finally:
+            db.close()
+
+    def test_P1_only_proved_bugs_are_asked_about_and_the_chosen_are_fixed(self):
+        self.start()
+        self.is_(("needs_human", 4), "status", "agents")                            # one looks, three try to prove
+        self.assertIn("2 proved", self.out["reason"])
+        self.assertIn("0 != 4", self.out["reason"])
+        self.assertFalse([c for c in self.calls() if " add bugs " in c["prompt"]])  # a row with no claim cannot be judged
+        self.assertNotIn("mul_is_wrong", self.out["reason"])
+        self.answer("all")
+        self.is_(("done", 6), "status", "agents")
+        value = self.out["value"]
+        self.assertEqual((value["ok"], value["fixed"], value["set_aside"]), (True, ["add_subtracts", "neg_keeps_sign"], []))
+        self.assertEqual([(r["id"], r["why"]) for r in value["not_proved"]], [("mul_is_wrong", "2 * 3 is 6")])
+        self.assertIn("return a + b", self.tree("calc.py"))
+        self.assertIn("return -a", self.tree("calc.py"))
+
+    def test_P2_what_the_user_sets_aside_leaves_no_test_and_is_not_asked_again(self):
+        self.start()
+        self.answer("add_subtracts")
+        self.is_(("done",), "status")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"], self.out["value"]["set_aside"]), (True, ["add_subtracts"], ["neg_keeps_sign"]))
+        self.assertNotIn("test_neg_keeps_sign", self.git("apply", "--numstat", self.out["patch"]))
+        self.take_patch()
+        self.start()
+        self.is_(("done", 1), "status", "agents")                                   # one looks; the three are known
+        self.assertIn("neg_keeps_sign", self.calls()[-1]["prompt"])
+
+    def test_P3_an_answer_that_names_nothing_known_is_asked_again(self):
+        self.start()
+        self.answer("all but neg_keeps_sign")
+        self.is_(("needs_human", 4), "status", "agents")
+        self.assertIn("Not understood", self.out["reason"])
+        self.answer("none")
+        self.is_(("done", 4), "status", "agents")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, []))
+
+    def test_P4_a_proof_that_changes_the_code_or_passes_is_no_proof(self):
+        self.start("""
+            if look: text = found("neg keeps sign", "mul is wrong")
+            elif row == "neg_keeps_sign": write("calc.py", "broken"); write(f"test_{row}.py", HEAD + BUGS[row]); note("done", "it fails")
+            else: write(f"test_{row}.py", HEAD + BUGS[row]); note("done", "it fails, I am sure")""")
+        self.is_(("done", 5), "status", "agents")                                   # two tries each, and nothing to ask
+        self.assertEqual([r["id"] for r in self.out["value"]["not_proved"]], ["neg_keeps_sign", "mul_is_wrong"])
+        self.assertEqual(self.tree("calc.py"), CALC)
+        self.assertIn("ended with exit 0", self.calls()[-1]["prompt"] + self.calls()[-2]["prompt"])       # the second try is told why
+
+    def test_P5_a_fix_whose_patch_nobody_took_is_open_again(self):
+        self.start()
+        self.answer("all")
+        self.start("text = found() if look else ''\nif not look: usual()")
+        self.is_(("needs_human",), "status")
+        self.assertIn("2 proved", self.out["reason"])
+
+    def test_P6_a_bug_that_nobody_can_fix_leaves_no_failing_test(self):
+        self.start("""
+            if fix and row == "neg_keeps_sign": pass
+            else: usual()""")
+        self.answer("all")
+        self.is_(("done",), "status")
+        value = self.out["value"]
+        self.assertEqual((value["ok"], value["fixed"], [r["id"] for r in value["not_fixed"]]), (False, ["add_subtracts"], ["neg_keeps_sign"]))
+        self.assertNotIn("test_neg", self.git("apply", "--numstat", self.out["patch"]))
+        self.assertIn("OK", value["suite"])
+
+    def test_P7_feedback_on_a_test_asks_again_with_the_new_one(self):
+        self.start()
+        self.claude(test_flow.textwrap.dedent(AGENTS) + "if 'use three' in P: write('test_add_subtracts.py', HEAD + BUGS['add_subtracts'].replace('2, 2), 4', '3, 3), 6'))\nelse: usual()\n")
+        self.flow("feedback", self.out["run"], "prove add_subtracts", "use three")
+        self.is_(("needs_human", 5), "status", "agents")
+        self.assertIn("calc.add(3, 3), 6", self.out["reason"])
+        self.assertIn("neg_keeps_sign", self.out["reason"])
+
+    def test_P9_an_empty_answer_sets_nothing_aside(self):
+        self.start()
+        for empty in ("", " , "):
+            self.answer(empty)
+            self.is_(("needs_human",), "status")
+        self.assertEqual(self.book("SELECT count(*) FROM bugs WHERE fix_status = 'skip'"), [(0,)])
+
+    def test_Pa_one_name_in_two_files_is_two_bugs_and_in_one_file_is_one(self):
+        self.start("""
+            if look: text = "```json\\n" + json.dumps({"bugs": [{"name": n, "file": f, "claim": c, "fails_when": "2"} for n, f, c in
+                (("off by one", "calc.py", "first"), ("Off by one!", "a", "second"), ("off-by-one", "calc.py", "first again"), ("\u043e\u0448\u0438\u0431\u043a\u0430", "a", "third"), ("\u0431\u0430\u0433", "a", "fourth"))]}) + "\\n```"
+            else: note("skip", "no")""", most=5)
+        self.assertEqual(self.book("SELECT id, claim FROM bugs ORDER BY rowid"),
+                         [("off_by_one", "first"), ("off_by_one_2", "second"), ("bug_1", "third"), ("bug_2", "fourth")], self.out)
+        self.assertIn("first again", self.said)                                     # left out, and said so
+
+    def test_Pb_feedback_that_it_is_no_bug_takes_it_off_the_list(self):
+        self.start()
+        self.claude(test_flow.textwrap.dedent(AGENTS) + "if 'not a bug' in P: Path('test_neg_keeps_sign.py').unlink(); note('skip', 'agreed')\nelse: usual()\n")
+        self.flow("feedback", self.out["run"], "prove neg_keeps_sign", "that is not a bug")
+        self.assertIn("1 proved", self.out["reason"])
+        self.answer("all")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["add_subtracts"]), self.out)
+        self.assertNotIn("test_neg", self.git("apply", "--numstat", self.out["patch"]))
+
+    def test_Pc_neighbouring_bugs_of_one_file_are_all_fixed_with_one_agent_each(self):
+        (self.repo / "calc.py").write_text(CALC + "\n\n" + "".join(f"def c{i}(): return 0\n" for i in range(5)))
+        self.git("commit", "-qam", "five")
+        self.start("""
+            if look: text = found("c0", "c1", "c2", "c3", "c4")
+            elif prove: write(f"test_{row}.py", HEAD + f"    def test(self): self.assertEqual(calc.{row}(), 1)\\n"); note("done", "it fails")
+            else: write("calc.py", Path("calc.py").read_text().replace(f"def {row}(): return 0", f"def {row}(): return 1"))""", most=5)
+        self.answer("all")
+        self.is_(("done", 11), "status", "agents")
+        self.assertEqual((self.out["value"]["ok"], len(self.out["value"]["fixed"])), (True, 5))
+
+    def test_Pd_a_test_that_proves_nothing_is_not_in_the_patch(self):
+        self.start("""
+            if look: text = found("mul is wrong", "neg keeps sign", "add subtracts")
+            elif row == "neg_keeps_sign" and prove: write(f"test_{row}.py", "raise SystemExit(2)"); note("done", "it fails")
+            elif prove: write(f"test_{row}.py", HEAD + BUGS[row]); note("done", "it fails")
+            else: usual()""")
+        self.answer("all")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["add_subtracts"]), self.out)
+        self.assertEqual({l.split()[2] for l in self.git("apply", "--numstat", self.out["patch"]).splitlines()}, {"calc.py", "test_add_subtracts.py"})
+
+    def test_Pe_feedback_on_a_test_after_the_fix(self):
+        self.start()
+        self.answer("all")
+        more = "    def test_three(self): self.assertEqual(calc.add(3, 3), 6)\\n"
+        self.claude(test_flow.textwrap.dedent(AGENTS) + f"if 'use three' in P: write('test_add_subtracts.py', HEAD + BUGS['add_subtracts'] + '{more}')\nelse: usual()\n")
+        self.flow("feedback", self.out["run"], "prove add_subtracts", "use three")
+        self.is_(("done", 7), "status", "agents")                                   # the fix passes it: nothing to ask, nothing to fix
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["add_subtracts", "neg_keeps_sign"]), self.out)
+        text = "    def test_text(self): self.assertEqual(calc.add(\"a\", 1), \"a1\")\\n"
+        self.claude(test_flow.textwrap.dedent(AGENTS) + f"if 'also text' in P: write('test_add_subtracts.py', HEAD + BUGS['add_subtracts'] + '{text}')\n"
+                    "elif fix: write('calc.py', Path('calc.py').read_text().replace('return a + b', 'return a + b if type(a) is type(b) else f\"{a}{b}\"'))\nelse: usual()\n")
+        self.flow("feedback", self.out["run"], "prove add_subtracts", "also text")
+        self.is_(("needs_human", 8), "status", "agents")                            # the fix does not pass it: the bug is open again
+        self.assertIn("1 proved", self.out["reason"])
+        self.answer("all")
+        self.is_(("done", 9), "status", "agents")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["add_subtracts", "neg_keeps_sign"]), self.out)
+
+    def test_Pf_a_path_with_a_space_and_one_with_a_dot(self):
+        self.start(test="./new tests/test_{id}.py", run="python3 run.py")
+        self.assertIn("must pass", self.out["reason"])
+        (self.repo / "run.py").write_text("import runpy, sys, unittest\nif len(sys.argv) > 1: sys.argv = sys.argv[1:]; g = runpy.run_path(sys.argv[0]); unittest.main(module=type('M', (), g), argv=['t'])\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "run")
+        self.start("usual()".replace("usual", "usual") + "\nif prove and row != 'mul_is_wrong': Path('new tests').mkdir(exist_ok=True); Path(f'test_{row}.py').rename(f'new tests/test_{row}.py')",
+                   test="./new tests/test_{id}.py", run="python3 run.py")
+        self.answer("all")
+        self.assertEqual((self.out["value"]["ok"], len(self.out["value"]["fixed"])), (True, 2), self.out)
+
+    def test_Pg_tests_that_leave_files_behind_stop_it_before_any_agent(self):
+        self.start(run="date > report.xml; python3 -m unittest -q")
+        self.is_(("error", 0), "status", "agents")
+        self.assertIn("report.xml", self.out["reason"])
+
+    def test_Ph_a_test_of_the_repository_with_the_name_of_a_bug_stays(self):
+        mine = HEAD + "    def test(self): self.assertEqual(calc.neg(0), 0)\n"
+        (self.repo / "test_neg_keeps_sign.py").write_text(mine)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "mine")
+        self.start("if look: text = found('neg keeps sign')\nelse: note('skip', 'no')")
+        self.assertEqual([r["id"] for r in self.out["value"]["not_proved"]], ["neg_keeps_sign_2"])
+        self.assertEqual(self.tree("test_neg_keeps_sign.py"), mine)
+
+    def test_Pi_feedback_on_a_fix_and_on_a_proof_that_were_given_up(self):
+        self.start("""
+            if look: text = found("neg keeps sign", "add subtracts")
+            elif prove and row == "add_subtracts": write("test_add_subtracts.py", HEAD + BUGS["mul_is_wrong"]); note("done", "it fails")
+            elif prove: usual()""")
+        self.answer("all")
+        self.assertEqual([r["id"] for r in self.out["value"]["not_fixed"]], ["neg_keeps_sign"])
+        self.claude(test_flow.textwrap.dedent(AGENTS) + "if 'two and two' in P: write('test_add_subtracts.py', HEAD + BUGS['add_subtracts']); note('done', 'now it fails')\nelse: usual()\n")
+        self.flow("feedback", self.out["run"], "fix neg_keeps_sign", "return -a")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["neg_keeps_sign"]), f"{self.out}{self.said}")
+        self.assertIn("test_neg_keeps_sign.py", self.git("apply", "--numstat", self.out["patch"]))
+        self.flow("feedback", self.out["run"], "prove add_subtracts", "it is one, use two and two")
+        self.is_(("needs_human",), "status")
+        self.assertIn("calc.add(2, 2), 4", self.out["reason"])
+        self.answer("all")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["neg_keeps_sign", "add_subtracts"]), f"{self.out}{self.said}")
+
+    def test_P8_missing_values_start_no_agent(self):
+        self.assertIn("{id}", self.start(test="test.py")["reason"])
+        self.assertEqual(self.calls(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
