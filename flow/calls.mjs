@@ -16,14 +16,16 @@ export const processes = () => execFileSync('ps', ['-A', '-ww', '-o', 'pid=,comm
   .split('\n').map(l => l.match(/^\s*(\d+)\s(.*)$/)).filter(Boolean).map(([, pid, command]) => ({ pid: +pid, command }))
 
 // Commit what a worktree holds, so that a worktree or a patch made from it starts there. The commits never leave the run.
-const but = link => link.map(l => `:(exclude)${l}`)
+// Linked folders stay out. One that git ignores is out already, and `git add` ends with an error when it is named, even to exclude it.
+const ignored = (tree, l) => { try { git(tree, 'check-ignore', '-q', '--', l); return true } catch { return false } }
+const but = (tree, link) => link.filter(l => !ignored(tree, l)).map(l => `:(exclude)${l}`)
 export function settle(tree, link) {
-  git(tree, 'add', '-A', '--', '.', ...but(link))
+  git(tree, 'add', '-A', '--', '.', ...but(tree, link))
   if (git(tree, 'diff', '--cached', '--name-only').trim())
     git(tree, '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=flow', '-c', 'user.email=flow@localhost', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'flow: so far')
   return git(tree, 'rev-parse', 'HEAD').trim()
 }
-export function diff(tree, from, link) { git(tree, 'add', '-AN', '--', '.', ...but(link)); return git(tree, 'diff', from, '--binary', '--', '.', ...but(link)) }
+export function diff(tree, from, link) { git(tree, 'add', '-AN', '--', '.', ...but(tree, link)); return git(tree, 'diff', from, '--binary', '--', '.', ...but(tree, link)) }
 export function addTree(repo, tree, at, link) {         // link: ignored folders the work needs (node_modules), shared, not copied
   if (fs.existsSync(tree)) { fs.rmSync(tree, { recursive: true, force: true }); git(repo, 'worktree', 'prune') }        // half made: the runtime died here
   git(repo, 'worktree', 'add', '-q', '--detach', tree, at)
