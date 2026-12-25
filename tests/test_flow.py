@@ -157,6 +157,19 @@ class Calls(FlowCase):
         self.assertEqual(self.tree("a"), "LIB")
         self.assertNotIn("deps", Path(self.out["patch"]).read_text())
 
+    def test_W6b_a_linked_folder_that_git_ignores_by_its_plain_name(self):
+        (self.repo / "node_modules").mkdir()
+        (self.repo / "node_modules" / "lib").write_text("LIB")
+        (self.repo / ".gitignore").write_text("node_modules\n")                      # no slash: it matches the link too, and git refuses to name it
+        self.git("add", "-A")
+        self.git("commit", "-qm", "ignore")
+        self.claude("write('a', Path('node_modules/lib').read_text())")
+        self.run_script("const r = await agent('x', { isolation: 'worktree' }); await apply(r.patch); return (await agent('y', { isolation: 'worktree' })).patch !== null",
+                        None, "--link", "node_modules")
+        self.is_(("done", True), "status", "value")
+        self.assertEqual(self.tree("a"), "LIB")
+        self.assertEqual(self.git("apply", "--numstat", self.out["patch"]).split()[2:], ["a"])
+
     def test_W7_limits_names_and_bad_input(self):
         self.claude("")
         self.run_script("for (;;) await agent('again')", None, "--max-agents", "2")
