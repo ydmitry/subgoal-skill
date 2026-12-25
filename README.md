@@ -149,6 +149,9 @@ It works in a git worktree and hands you a patch. A killed run, an outage or a u
 on. `feedback RUN ITEM "your words"` follows up one item and keeps the results of the ones beside it. It needs git and Node 22.13
 or later; subgoal itself still needs only Python. [`flow/GUIDE.md`](flow/GUIDE.md) is the whole manual.
 
+Two are ready to run by name, and to copy: [`fix-files`](flow/flows/fix-files) works through a list until a command passes on
+every file, and [`test-first`](flow/flows/test-first) turns a bug report into a failing test, waits for your yes, and then fixes the code.
+
 ## Who says "done": a check, nobody, a judge, or a check and then a judge
 
 Which to use (my evaluations behind each choice are in the bullets below):

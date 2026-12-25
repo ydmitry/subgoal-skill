@@ -35,7 +35,7 @@ The workflows are separate, in JavaScript, and use subgoal only through its comm
 python3 -m unittest discover -s tests
 ```
 
-They need no model and take about a minute, most of it the workflows (`tests/test_flow.py`, skipped without Node 22.13): the real
+They need no model and take about a minute, most of it the workflows (`tests/test_flow*.py`, skipped without Node 22.13): the real
 `flow.mjs` calls the real subgoal, which calls a fake `claude`. The loop and the judge are driven by a
 `FakeProvider` ([`tests/fake.py`](tests/fake.py)) that plays scripted steps; the docstrings of
 [`tests/test_loop.py`](tests/test_loop.py) and [`tests/test_judge.py`](tests/test_judge.py) map

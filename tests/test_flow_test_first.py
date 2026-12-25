@@ -1,0 +1,128 @@
+"""flow/flows/test-first: a failing test, the user's yes to it, the fix. The harness and the fake `claude` are those of test_flow.py."""
+import json
+import unittest
+from pathlib import Path
+
+import test_flow
+
+BUGGY = "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n"
+HEAD = "import unittest\nimport calc\n\n\nclass T(unittest.TestCase):\n"
+ARGS = {"bug": "calc.add(2, 2) returns 0, it should return 4", "test": "test_bug.py", "run": "python3 -m unittest -q"}
+AGENTS = f"""
+    HEAD = {HEAD!r}
+    ADDS = HEAD + "    def test_add_adds(self): self.assertEqual(calc.add(2, 2), 4)\\n"
+    FIXED = {BUGGY!r}.replace("a - b", "a + b")
+    first, fix = "Write one test" in P, "Fix this bug" in P
+"""
+
+
+class TestFirst(test_flow.FlowCase):
+    def setUp(self):
+        super().setUp()
+        self.commit("calc.py", BUGGY)
+        self.commit("test_ok.py", HEAD + "    def test_mul(self): self.assertEqual(calc.mul(2, 3), 6)\n")
+
+    def commit(self, name, text):
+        (self.repo / name).parent.mkdir(exist_ok=True)
+        (self.repo / name).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-qm", name)
+
+    def start(self, act, **args):
+        self.claude(test_flow.textwrap.dedent(AGENTS) + test_flow.textwrap.dedent(act))
+        return self.flow("run", "test-first", "--dir", self.repo, "--args", json.dumps(ARGS | args))
+
+    def test_E1_a_yes_leads_to_the_fix(self):
+        self.start("write('test_bug.py', ADDS) if first else write('calc.py', FIXED)")
+        self.is_(("needs_human", 3, 1), "status", "exit", "agents")
+        self.assertIn("def test_add_adds", self.out["reason"])                      # the question shows the test ...
+        self.assertIn("0 != 4", self.out["reason"])                                 # ... and how it fails
+        self.assertNotIn("looks broken", self.out["reason"])
+        self.assertEqual(self.tree("calc.py"), BUGGY)
+        self.flow("resume", self.out["run"], "--answer", "yes")
+        self.is_(("done", 2), "status", "agents")
+        self.assertTrue(self.out["value"]["ok"], self.out)
+        patch = Path(self.out["patch"]).read_text()
+        self.assertIn("+    return a + b", patch)
+        self.assertIn("test_add_adds", patch)
+
+    def test_E2_a_no_ends_it_before_the_fix(self):
+        self.start("write('test_bug.py', ADDS) if first else write('calc.py', FIXED)")
+        self.flow("resume", self.out["run"], "--answer", "no, not that")
+        self.is_(("done", 1), "status", "agents")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["stage"]), (False, "approval"))
+
+    def test_E3_feedback_changes_the_test_and_asks_again(self):
+        self.start("""
+            more = "    def test_ones(self): self.assertEqual(calc.add(1, 1), 2)\\n"
+            write('test_bug.py', ADDS + more * ('one and one' in P)) if not fix else write('calc.py', FIXED)""")
+        self.flow("feedback", self.out["run"], "test", "also one and one")
+        self.is_(("needs_human", 2), "status", "agents")
+        self.assertIn("test_ones", self.out["reason"])
+        self.flow("resume", self.out["run"], "--answer", "Yes")
+        self.assertTrue(self.out["value"]["ok"], self.out)
+
+    def test_E4_a_test_that_fails_because_the_agent_broke_the_code_does_not_count(self):
+        self.start("""
+            write('test_bug.py', HEAD + "    def test_mul(self): self.assertEqual(calc.mul(2, 2), 4)\\n")
+            write('calc.py', 'def mul(a, b): return 0\\n')""")
+        self.is_(("done",), "status")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["stage"]), (False, "test"))
+        self.assertIn("calc.py", self.calls()[1]["prompt"])                         # the next step is told what to put back
+
+    def test_E5_the_question_says_when_the_test_itself_looks_broken(self):
+        self.start("write('test_bug.py', 'import nothing_here\\n')")
+        self.is_(("needs_human",), "status")
+        self.assertIn("looks broken", self.out["reason"])
+
+    def test_E6_the_question_names_other_new_files(self):
+        self.start("write('test_bug.py', ADDS); write('helper.py', '')")
+        self.assertIn("helper.py", self.out["reason"])
+        self.assertNotIn("__pycache__", self.out["reason"])
+        self.flow("feedback", self.out["run"], "test", "go on")                     # by now git knows the new files
+        self.is_(("needs_human",), "status")
+        self.assertIn("helper.py", self.out["reason"])
+
+    def test_E7_a_suite_that_fails_already_or_a_missing_value_starts_no_agent(self):
+        self.commit("test_ok.py", "import nothing_here\n")
+        self.start("")
+        self.is_(("error",), "status")
+        self.assertIn("the suite must pass", self.out["reason"])
+        self.assertIn("needs run", self.start("", run="")["reason"])
+        self.assertEqual(self.calls(), [])
+
+    def test_E8_the_runner_is_any_shell_command_and_the_path_may_hold_a_space(self):
+        self.commit("run.py", "import os, runpy, sys, unittest\nassert os.environ['MODE'] == 'a b'\n"
+                    "sys.argv = ['t', '-q'] if len(sys.argv) < 2 else sys.argv\n"
+                    "unittest.main(module=None) if sys.argv[1] == '-q' else runpy.run_path(sys.argv[1], run_name='__main__')\n")
+        self.start("write('new test.py', ADDS + 'unittest.main(argv=[\"t\"])\\n') if first else write('calc.py', FIXED)",
+                   test="new test.py", run="cd . && MODE='a b' python3 run.py")
+        self.is_(("needs_human",), "status")
+        self.flow("resume", self.out["run"], "--answer", "y")
+        self.assertTrue(self.out["value"]["ok"], self.out)
+
+
+    def test_E9_feedback_on_the_test_after_the_fix_keeps_the_fix(self):
+        self.start("""
+            ones = "    def test_ones(self): self.assertEqual(calc.add(1, 1), 2)\\n"
+            muls = "    def test_mul_adds(self): self.assertEqual(calc.mul(1, 1), 2)\\n"
+            if fix: write('calc.py', FIXED.replace('a * b', 'a * b + 1') if 'mul' in Path('test_bug.py').read_text() else FIXED)
+            else: write('test_bug.py', ADDS + ones * ('one and one' in P) + muls * ('mul too' in P))""")
+        self.flow("resume", self.out["run"], "--answer", "yes")
+        self.assertTrue(self.out["value"]["ok"], self.out)
+        self.flow("feedback", self.out["run"], "test", "also one and one")
+        self.is_(("needs_human", 3), "status", "agents")                            # one step, not four
+        self.assertIn("passes", self.out["reason"])
+        self.flow("resume", self.out["run"], "--answer", "yes")
+        self.is_(("done", 3), "status", "agents")                                   # nothing left to fix: no agent for it
+        self.assertTrue(self.out["value"]["ok"], self.out)
+        self.assertIn("test_ones", Path(self.out["patch"]).read_text())
+        self.flow("feedback", self.out["run"], "test", "mul too")                   # a new test the fixed code does not pass
+        self.assertIn("fails", self.out["reason"])
+        self.flow("resume", self.out["run"], "--answer", "yes")
+        self.is_(("done", 5), "status", "agents")                                   # so the fix has work again
+        self.assertIn("a * b + 1", self.tree("calc.py"))
+
+
+if __name__ == "__main__":
+    unittest.main()
