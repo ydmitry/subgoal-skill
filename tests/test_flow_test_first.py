@@ -11,7 +11,7 @@ ARGS = {"bug": "calc.add(2, 2) returns 0, it should return 4", "test": "test_bug
 AGENTS = f"""
     HEAD = {HEAD!r}
     ADDS = HEAD + "    def test_add_adds(self): self.assertEqual(calc.add(2, 2), 4)\\n"
-    FIXED = {BUGGY!r}.replace("a - b", "a + b")
+    FIXED = {BUGGY!r}.replace("a - b", "a + b + 0")       # another size, or the same second would run old bytecode
     first, fix = "Write one test" in P, "Fix this bug" in P
 """
 
