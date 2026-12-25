@@ -76,13 +76,13 @@ export async function logbook(name, design, { books, step, command, work, tool, 
       if (refused.length) say(`${name}: recorded done, the command says no: ${refused.join(', ')}`)
       return { refused, ...tally(s) }
     }, { same: (a, b) => ['passed', 'failing', 'skipped'].every(k => String(a[k]) === String(b[k])) }),
-    work: async (s, row, prompt, o = {}) => {
+    work: async (s, row, prompt, { add = true, ...o } = {}) => {        // add: may the agent put in rows it finds?
       await on('take', [stage(s), row.id], () => { put(row.id, `${s}_attempts`, db.prepare(`SELECT ${s}_attempts n FROM ${table} WHERE id=?`).get(row.id).n + 1) })
       const id = `'${String(row.id).replaceAll("'", `'\\''`)}'`
       return work(`${prompt}\n\nTHE LOGBOOK\nWhen you are finished, record it with one command, and give your evidence:\n` +
         `  ${tool} note ${name} ${s} ${id} done "<what you ran and what it printed>"\n` +
-        'If this item needs no work or cannot be done, write skip in place of done, and the reason. If you find another item of the same kind, add it and leave it alone:\n' +
-        `  ${tool} add ${name} "<id>"\nA command checks each item afterwards; what you record does not count without it.`,
+        'If this item needs no work or cannot be done, write skip in place of done, and the reason.' +
+        (add ? ` If you find another item of the same kind, add it and leave it alone:\n  ${tool} add ${name} "<id>"` : ' Add no other items.') + '\nA command checks each item afterwards; what you record does not count without it.',
         { label: `${s} ${row.id}`, ...o, allow: [...(o.allow ?? []), `Bash(${tool}:*)`] })
     },
   }
