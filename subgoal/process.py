@@ -27,10 +27,10 @@ def run_process(cmd, cwd, timeout_s, stdin=None, shell=False):
 def _stop(child):
     """SIGTERM the group, wait up to GRACE_S, then SIGKILL whatever is left of it."""
     out = err = None
-    with suppress(ProcessLookupError):          # the group is already gone
+    with suppress(ProcessLookupError, PermissionError):     # the group is gone, or (macOS) only waits to be reaped
         os.killpg(child.pid, signal.SIGTERM)
     with suppress(subprocess.TimeoutExpired):
         out, err = child.communicate(timeout=GRACE_S)
-    with suppress(ProcessLookupError):
+    with suppress(ProcessLookupError, PermissionError):
         os.killpg(child.pid, signal.SIGKILL)
     return (out, err) if out is not None else child.communicate()
