@@ -98,7 +98,7 @@ prompt, with no agent called.
 Everything the run did is in that `records` folder: `run.json`, the worker's `notes.md`, and
 for each step the exact prompt, the reply, the check output or the judge's reply, and `trace.md`,
 the worker's tool calls. The records are kept outside your project, so a run adds nothing to it but the work:
-`~/.local/share/subgoal/<the folder's path, with - for />/<run-id>/` (under `$XDG_DATA_HOME` if you set it).
+`~/.local/share/subgoal/<the folder's path, with - for />/<run-id>/` (under `$XDG_DATA_HOME` if you set it; `$SUBGOAL_HOME` names another place for all of them).
 
 Flags you always pass can go in `~/.config/subgoal/flags` (under `$XDG_CONFIG_HOME` if you set it), written as you
 would type them, with `#` for a comment:
@@ -113,6 +113,41 @@ would type them, with `#` for a comment:
 The file is read first and the command line after it, so a flag you type wins. An on/off flag in the file, such as
 `--judge`, is on for every run, and `--protect` and `--allow` add to what you type. `--dir` and the goal are refused
 there. `--dry-run` prints the defaults it used.
+
+## Following up a finished run
+
+```bash
+python3 -m subgoal --dir /tmp/fizz --feedback "Print the numbers right-aligned"
+```
+
+`--feedback` starts a new run in the same folder that takes the goal, the flags and the notes from the newest run there
+(`--run ID` names another one) and puts your words after the goal. A flag you type wins over the saved one, and
+`~/.config/subgoal/flags` is not read again: what it held then is among the saved flags. The earlier
+record is only read, and the new run has its own budget and its own folder.
+
+**A check that passed before your feedback says nothing about it.** It guards the earlier work: if the feedback breaks it, another
+step follows, and when it holds again the run ends `unchecked`, not `goal_met`. The report's `feedback` line and
+`feedback_tested` in `run.json` say who looked at the feedback itself: the `check` (it is new, or it failed only since the
+earlier run), the `judge` (an opinion), or `no`. To have it tested, add a failing test for it to what the check runs.
+
+If a `--protect` path changed since the earlier run began, `--feedback` stops and names it. Type `--protect PATH` again to accept
+it as it is now.
+
+## Workflows: a script whose agents are subgoal runs
+
+[`flow/`](flow/GUIDE.md) runs a small JavaScript file, in the format of Claude Code's workflow scripts, whose every agent is a
+subgoal run with a budget, a record and, if you give one, a check:
+
+```js
+const fixed = await parallel(args.files.map(f => () =>
+  subgoal(`Make the tests of ${f} pass`, { label: f, isolation: 'worktree', check: `sh test.sh ${f}` })))
+for (const r of fixed) if (r?.met) await apply(r.patch)
+return await check('sh test.sh')
+```
+
+It works in a git worktree and hands you a patch. A killed run, an outage or a usage limit costs no finished agent: `resume` goes
+on. `feedback RUN ITEM "your words"` follows up one item and keeps the results of the ones beside it. It needs git and Node 22.13
+or later; subgoal itself still needs only Python. [`flow/GUIDE.md`](flow/GUIDE.md) is the whole manual.
 
 ## Who says "done": a check, nobody, a judge, or a check and then a judge
 
@@ -305,6 +340,9 @@ where the worker writes its notes and the judge reads the traces.
   internet access. The project itself never passes it.
 - **Every step spends your Claude subscription usage or API budget.** The limits bound the
   spend; they do not remove it.
+- **A follow-up trusts the earlier run's record.** `--feedback` takes the goal, the check command and the `--allow` rules from
+  `run.json`, in a records folder that later workers in the same project may write to. It prints the check, the rules and the
+  protected paths before it starts, and `--dry-run` shows the whole prompt without running an agent.
 - **The judge has no edit tool, but a command it runs can still change files.** It is told to
   leave the work as it is (run the tests, not fix them), and the loop checks only the
   `--protect` paths after it, so run on a clean git tree or a branch. Its "met" is a model's opinion and can be wrong.
@@ -366,7 +404,7 @@ Every run ends with exactly one named stop reason and an exit code:
 | Stop reason | Meaning | Exit code |
 |---|---|---|
 | `goal_met` | The check exited 0, or the judge said met; with both, the check exited 0 and then the judge said met. | 0 |
-| `unchecked` | No `--check` and no `--judge`: one step ran and nothing verified it. | 0 |
+| `unchecked` | No `--check` and no `--judge`: one step ran and nothing verified it. Or a `--feedback` run whose check passed before it and still does: nothing verified the feedback. | 0 |
 | `check_already_passes` | The check exited 0 before any step, so it cannot tell done from not done. No step ran. (Not with `--judge`, which then decides.) | 2 |
 | `out_of_iterations` | All N worker calls were made (default 4). | 1 |
 | `out_of_time` | The wall-clock limit was reached (default 30 minutes). | 1 |
