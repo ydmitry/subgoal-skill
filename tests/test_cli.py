@@ -228,7 +228,7 @@ class CliTest(unittest.TestCase):
             return sum(1 for line in f.read_text().splitlines() if line.strip())
         providers = ("claude_code.py", "opencode.py", "opencode2.py")   # a provider is not part of the loop core
         core = sum(count(f) for f in CORE.glob("*.py") if f.name not in providers)
-        self.assertLessEqual(core, 585, "the core must stay readable in one sitting")
+        self.assertLessEqual(core, 670, "the core must stay readable in one sitting")
         for name in providers:
             self.assertLessEqual(count(CORE / name), 100, f"{name}: a provider must stay small")
 

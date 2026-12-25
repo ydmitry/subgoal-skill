@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from .claude_code import ClaudeCode
+from .feedback import OPTIONS, follow
 from .judge import judge_prompt
 from .loop import CHECK_TIMEOUT_S, Limits, build_prompt, records_home, run_check, run_loop, safe_workdir
 from .opencode import OpenCode
@@ -29,6 +30,8 @@ def parse_args(argv=None):
     goal = p.add_mutually_exclusive_group(required=True)
     goal.add_argument("--goal", metavar="TEXT", help="the goal, as text")
     goal.add_argument("--goal-file", type=Path, metavar="PATH", help="a file that holds the goal")
+    goal.add_argument("--feedback", metavar="TEXT", help="your remarks on an earlier run in DIR: a new run with its goal, flags and notes")
+    p.add_argument("--run", metavar="ID", help="the run --feedback follows, a folder name in the records; default: the newest")
     p.add_argument("--check", metavar="CMD", help="shell command run in DIR; 0 = met. Without it (and without --judge) "
                    "one step runs and nothing verifies it")
     p.add_argument("--judge", action="store_true", help="a judge (an agent with no edit tools that may run commands in DIR) "
@@ -50,17 +53,20 @@ def parse_args(argv=None):
     found = shlex.split(file.read_text(), comments=True) if file.is_file() else []
     if {"--dir", "--goal", "--goal-file"} & {flag.split("=")[0] for flag in found}:
         p.error(f"{file}: a default --dir or goal makes no sense; type it")
-    args = p.parse_args(found + (sys.argv[1:] if argv is None else list(argv)))
-    args.defaults = f"defaults from {file}: {shlex.join(found)}\n" * bool(found)
-    if min(args.max_iterations, args.max_minutes, args.max_tokens or 1) <= 0:
-        p.error("limits must be above 0: every run is bounded, and there is no 'unlimited'")
-    if args.allow and args.provider != "claude-code":
-        p.error("--allow takes Claude Code rules; the opencode worker may already run any command in DIR")
+    typed = sys.argv[1:] if argv is None else list(argv)
+    args = p.parse_args(found + typed)
+    args.defaults, args.after = f"defaults from {file}: {shlex.join(found)}\n" * bool(found), None
     try:
+        if args.feedback is not None or args.run:               # a follow-up: the flags are the earlier run's, not that file's
+            args = follow(p, typed)
         args.dir = safe_workdir(args.dir)
         args.goal = args.goal_file.read_text() if args.goal_file else args.goal
     except (OSError, ValueError) as error:
         p.error(str(error))
+    if min(args.max_iterations, args.max_minutes, args.max_tokens or 1) <= 0:
+        p.error("limits must be above 0: every run is bounded, and there is no 'unlimited'")
+    if args.allow and args.provider != "claude-code":
+        p.error("--allow takes Claude Code rules; the opencode worker may already run any command in DIR")
     return args
 
 
@@ -72,14 +78,16 @@ def main(argv=None):
     provider = PROVIDERS[args.provider](model=args.model, allow=allow + args.allow, records=records)
     tool = args.judge_provider or args.provider                     # the judge's and the planner's; a model name is one tool's
     readonly = PROVIDERS[tool](model=args.judge_model or (args.model if tool == args.provider else None), edit=False, records=records)
-    judge = readonly if args.judge else None
+    judge, after = readonly if args.judge else None, args.after
     if args.dry_run:
         last = None if args.check is None else run_check(args.check, args.dir, CHECK_TIMEOUT_S)
+        held, same = bool(last) and last.exit_code == 0, bool(after) and after["check"] == args.check
         warn = ". It already passes, so a run would stop before any step (check_already_passes): make it fail first." \
-            if last and last.exit_code == 0 and not judge else ""
+            if held and not judge and not same else ""
         print(args.defaults + "DRY RUN: no agent call, no run folder." + (f" Your check ran once as the pre-check: exit {last}{warn}" if last else ""))
         print(f"provider: {provider.describe()}\n\nfirst prompt:\n")
-        print(build_prompt(args.goal, args.check, args.protect, records / "<run-id>" / "notes.md", "", last, judged=bool(judge)))
+        print(build_prompt(args.goal, args.check, args.protect, records / "<run-id>" / "notes.md", after["carried"] if after else "", last,
+                           judged=bool(judge), held=held, follows=bool(after)))
         print("\nplan: none (a run with a check has no planner)" if last else f"\nplan: a read-only session before step 1\n"
               f"planner: {readonly.describe()}" if args.plan else "\nplan: none (--plan adds a read-only session before step 1)")
         print("later steps: the worker's own chat is continued (--same-session)" * args.same_session)
@@ -87,6 +95,8 @@ def main(argv=None):
             print(f"\njudge: {judge.describe()}\n\njudge prompt, after each step{' whose check exits 0' * bool(last)}:\n")
             print(judge_prompt(args.goal, args.dir, "<the worker's last words go here>", records / "<run-id>"))
         return 0
+    print(args.defaults * bool(after), end="", file=sys.stderr)     # from a record that a worker can write to: say what it gave
     limits = Limits(args.max_iterations if args.check is not None or judge else 1, args.max_minutes * 60, args.max_tokens)
     return run_loop(args.goal, args.check, args.dir, provider, limits, args.protect, judge=judge,
-                    plan=readonly if args.plan else None, same_session=args.same_session).stop_reason.exit_code
+                    plan=readonly if args.plan else None, same_session=args.same_session,
+                    options={k: getattr(args, k) for k in OPTIONS}, after=after).stop_reason.exit_code

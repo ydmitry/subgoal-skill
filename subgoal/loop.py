@@ -46,6 +46,10 @@ After you stop, the loop runs this command in this folder: {check}
 The goal counts as met only when that command exits 0. You cannot declare it met.
 You may run the command yourself to see where things stand."""
 
+FINISH_GUARD = """\
+This command passed before this follow-up and must still pass after you stop: {check}
+It does not test what is asked of you now, so test that yourself as far as you can. You may run the command at any time."""
+
 FINISH_JUDGE = """\
 {when}, a separate reviewer reads your result against the goal and decides.
 You cannot declare it met. The reviewer goes by the real files and the commands it runs, such
@@ -78,6 +82,8 @@ The finish line says the goal is not met yet. You did the earlier steps in this 
 {seen}
 
 Fix the cause in the files, then check your work again. The rules of your first message still hold: before you stop, rewrite {notes_path} in full.{fix}"""
+TESTED = {"check": "tested by the check: it failed before this follow-up and passes now", "no": "not tested by anything: read the diff",
+          "judge": "in the judge's opinion only"}
 # What differs between two runs of one failure, so it does not make a failure new: addresses, dates, clock times, timings
 NOISE = re.compile(r"0x[0-9a-f]+|\d{4}-\d\d-\d\d|\d?\d(:\d\d){2}([.,]\d+)?|duration_ms:? \d[\d.]*|\d[\d.]*\s?(ms|s|sec|seconds)\b", re.I)
 
@@ -142,6 +148,11 @@ class Run:
     last_verdict: Verdict | None = None
     same_since: int = 0              # the check has printed the same since this step (0: the pre-check)
     chats: list = field(default_factory=list)    # every session that gave an id: who, step, and the command that continues it
+    options: dict = field(default_factory=dict)  # the flags as parsed: what a follow-up starts from
+    guarded: dict = field(default_factory=dict)  # --protect path: its hash when the run began
+    pid: int = field(default_factory=os.getpid)
+    follows: str | None = None       # a follow-up (feedback.py): the folder of the run before it
+    feedback_tested: str | None = None           # by the "check", the "judge" (an opinion) or "no"
 
 
 def run_check(check, workdir, timeout_s, step=0):
@@ -150,17 +161,18 @@ def run_check(check, workdir, timeout_s, step=0):
     return CheckResult(None if timed_out else code, (out + err)[-TAIL_CAP:], round(time.monotonic() - start, 2), step)
 
 
-def build_prompt(goal, check, protect, notes_path, notes, last, skills=(), plan="", judged=True):
-    """The same template every step, built from files, never from chat. `last` is the last CheckResult or Verdict."""
+def build_prompt(goal, check, protect, notes_path, notes, last, skills=(), plan="", judged=True, held=False, follows=False):
+    """The same template every step, built from files, never from chat. `last` is the last CheckResult or Verdict.
+    `follows`: a follow-up; `held`: its check passed before step 1, so it guards the earlier work and says nothing about the feedback."""
     notes = notes[:NOTES_CAP] + f"\n[... notes cut at {NOTES_CAP:,} characters]" if len(notes) > NOTES_CAP else notes
     plan = f"{plan}\n\n" if plan else ""                         # a plan comes with its PLAN (made ...) line
-    if check is None and not judged:      # the one step has no loop to explain, no notes or review to pass on
+    if check is None and not judged:      # the one step has no loop to explain, and notes only in a follow-up
         keep = f"\nDo not edit these paths (the run stops if they change): {', '.join(protect)}\n" if protect else ""
-        return f"{goal.strip()}\n\n{plan}{FINISH_NONE}\n{keep}"
+        return f"{goal.strip()}\n\n{plan}{FINISH_NONE}\n{keep}" + f"\nNOTES FROM THE EARLIER RUN\n{notes}" * bool(notes)
     new = last is None or last.step == 0
     review = FINISH_JUDGE.format(when="After you stop" if check is None else "Once it exits 0")   # the judge comes second
-    finish = review + FIX_CAUSE if check is None else FINISH_CHECK.format(check=check) + ("\n" + review) * judged
-    seen = last_said(last)
+    finish = review + FIX_CAUSE if check is None else (FINISH_GUARD if follows and held else FINISH_CHECK).format(check=check) + ("\n" + review) * judged
+    seen = last_said(last) if last or not follows else "LAST REVIEW (none yet in this follow-up)"
     if skills:                                  # a fresh session knows no skill unless it is told
         seen += (f"\n\nSKILLS EARLIER STEPS USED: {', '.join(skills)}. Invoke them again before you change the work "
                  "(the Skill tool shows where their files are); do not search the disk for them.")
@@ -186,31 +198,36 @@ def safe_workdir(path):
 
 
 def records_home(workdir):
-    """Where a folder's runs are kept, outside it: $XDG_DATA_HOME (~/.local/share) /subgoal/<its path, with - for />/"""
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share", "subgoal", str(workdir).replace("/", "-"))
+    """Where a folder's runs are kept, outside it: $SUBGOAL_HOME, or subgoal/ in $XDG_DATA_HOME (~/.local/share), then <its path, with - for />/"""
+    data = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"
+    return Path(os.environ.get("SUBGOAL_HOME") or Path(data, "subgoal"), str(workdir).replace("/", "-"))
 
 
 def run_loop(goal, check, workdir, provider: Provider, limits=Limits(), protect=(),
-             clock=time.monotonic, judge: Provider | None = None, plan: Provider | None = None, same_session=False):
+             clock=time.monotonic, judge: Provider | None = None, plan: Provider | None = None, same_session=False, options=None, after=None):
     """Run the loop to its end and return the Run (progress to stderr, the report to stdout). The finish line is a
     `check` command, a `judge` (a provider built with edit=False), or the check and then the judge; with neither, one step
-    runs, unchecked. `plan`, such a provider too, plans before step 1 when there is no check. `same_session`: see _work()."""
+    runs, unchecked. `plan`, such a provider too, plans before step 1 when there is no check. `same_session`: see _work().
+    `after`: the record of the run this one follows (feedback.py); `options`: the flags to save for the next one."""
     workdir = safe_workdir(workdir)
     folder = records_home(workdir) / time.strftime("%Y%m%d-%H%M%S", time.gmtime())   # run id: UTC start
     while folder.exists():                                          # a second run in the same second
         folder = folder.with_name(folder.name + "b")
     folder.mkdir(parents=True)
     run, start = Run(goal, check, workdir, list(protect), provider.describe(), limits, folder,
-                     judge=judge.describe() if judge else None), clock()
+                     judge=judge.describe() if judge else None, options=options or {},
+                     follows=after and after["folder"], feedback_tested="no" if after else None), clock()
 
     def time_left():
         run.seconds = round(clock() - start, 1)
         return limits.max_seconds - run.seconds
 
-    guarded = fingerprint(workdir, run.protect)                     # setup: hash every --protect path
+    guarded = run.guarded = fingerprint(workdir, run.protect)       # setup: hash every --protect path
     save(run)
+    if after:
+        (folder / "notes.md").write_text(after["carried"])
     try:
-        run.stop_reason = _steps(run, provider, judge, guarded, time_left, plan, same_session)
+        run.stop_reason = _steps(run, provider, judge, guarded, time_left, plan, same_session, after)
     except KeyboardInterrupt:
         run.stop_reason = StopReason.INTERRUPTED
     time_left()
@@ -221,11 +238,12 @@ def run_loop(goal, check, workdir, provider: Provider, limits=Limits(), protect=
     return run
 
 
-def _steps(run, provider, judge, guarded, time_left, planner=None, same_session=False):
+def _steps(run, provider, judge, guarded, time_left, planner=None, same_session=False, after=None):
     if run.check is not None:                                       # step 0: the pre-check
         run.last_check = _check(run, 0)
-        if run.last_check.exit_code == 0 and judge is None:         # with a judge, a passing check guards
-            return StopReason.CHECK_ALREADY_PASSES                  # alone, no step could show in it
+    held = run.last_check is not None and run.last_check.exit_code == 0
+    if held and judge is None and not (after and after["check"] == run.check):  # with a judge, or the check of the run before, it guards
+        return StopReason.CHECK_ALREADY_PASSES                      # alone, no step could show in it
     traces, session = {}, None              # step: its trace.md, as the loop wrote it; the worker's chat, if it is continued
     plan = _plan(run, planner, time_left) if planner and run.check is None else ""      # a check: no plan
     for i in range(1, run.limits.max_iterations + 1):
@@ -236,8 +254,9 @@ def _steps(run, provider, judge, guarded, time_left, planner=None, same_session=
         skills = sorted({s[6:].strip() for t in traces.values() for s in t.splitlines() if s.startswith("Skill ")})
         prompt = build_prompt(run.goal, run.check, run.protect, notes,
                               notes.read_text() if notes.exists() else "",
-                              newest(run), skills, plan, judge is not None)
+                              newest(run), skills, plan, judge is not None, held, bool(after))
         run.steps, began = i, time.monotonic()
+        save(run)                                                   # killed in this step, the record still says it began
         try:
             reply = _work(run, provider, step, prompt, session, time_left)      # c: a fresh session, or the same chat
         except ProviderError as error:
@@ -281,7 +300,11 @@ def _steps(run, provider, judge, guarded, time_left, planner=None, same_session=
               f"{count(reply.tokens)} tokens  {said}", file=sys.stderr)
         save(run)
         if met:                                                     # g
-            return StopReason.GOAL_MET
+            if after:                                               # a check tests it when it is new, or failed only since the run before
+                fails_now = run.check and not held and (after["check"] != run.check or
+                                                                (after["last_check"]["exit_code"], after["last_check"]["step"]) == (0, after["steps"]))
+                run.feedback_tested = "check" if fails_now else "judge" if judge else "no"
+            return StopReason.UNCHECKED if held and judge is None else StopReason.GOAL_MET
         if stop := _budget(run, time_left):                         # h
             return stop
     return StopReason.OUT_OF_ITERATIONS
@@ -389,7 +412,8 @@ def save(run):
 
 
 def write_json(path, data):
-    path.write_text(json.dumps(data, indent=2, default=str) + "\n")
+    (new := path.with_suffix(".new")).write_text(json.dumps(data, indent=2, default=str) + "\n")
+    new.replace(path)                                               # whole or not at all: a kill leaves no half record
 
 
 def count(n):
@@ -412,7 +436,8 @@ def report(run):
         lines = ["subgoal: CHECK ALREADY PASSES before any step, so it cannot tell done from not done.",
                  "  No step ran: make it fail first (write the failing test), or the work is already done."]
     elif run.stop_reason is StopReason.UNCHECKED:
-        lines = ["subgoal: DONE, NOT CHECKED: one step ran, and nothing verified it. Read the diff and run the tests."]
+        lines = ["subgoal: DONE, FEEDBACK NOT CHECKED: the check passed before it and still does, which says nothing about the feedback."
+                 if checked else "subgoal: DONE, NOT CHECKED: one step ran, and nothing verified it. Read the diff and run the tests."]
     else:
         lines = [f"subgoal: GOAL NOT MET ({run.stop_reason.value})"]
     limit = f"limit {limits.max_tokens:,}" if limits.max_tokens else "no limit set"
@@ -433,6 +458,7 @@ def report(run):
     calls = f" (judge calls: {run.judge_calls})" * judged
     lines += [f"  goal      {' '.join(run.goal.split())}",
               *[f"  {gate}" for gate in gates],
+              *[f"  feedback  {TESTED.get(run.feedback_tested)}", f"  follows   {run.follows}/"] * bool(run.follows),
               f"  steps     {run.steps} of {limits.max_iterations} worker calls{calls}",
               f"  time      {mmss(run.seconds)} of {mmss(limits.max_seconds)} "
               f"({' and '.join(['checks'] * checked + ['judge calls'] * judged) or 'all calls'} included)",
