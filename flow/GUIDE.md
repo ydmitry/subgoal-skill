@@ -75,12 +75,13 @@ Plain JavaScript in the format of Claude Code's workflow scripts. First `export 
 - **A check that crashes is not work to do.** Let it exit 1 for "not done" and something else when it breaks, and stop on that, before paying for agents: `if (!r.ok && r.code !== 1) throw new Error(r.tail)`.
 - **Keep items small.** An agent that dies goes on from its files in a new session. Put a step that must not happen twice (a push, a message) behind a `check` that sees whether it happened.
 
-## Two that are ready to run
+## Ready to run
 
 They ship with the skill, run by name in any repository, and are folders to copy: `flows/<name>/`, beside this guide.
 
 | Name | What it does | `--args` |
 |---|---|---|
+| `remove-dead-code` | a tool lists what nothing uses, agents remove it, and the list is made again until nothing new comes up. A logbook remembers what has to stay, and why. Each removal is tried with the tests in a copy first, which has no `.git` | `list`, a command that prints one unused thing per line, its file first, such as `uvx vulture src`; `test`, the build and the tests. Optional: `found` (the exit code of `list` when it found some), `most` (per round, 5), `allow` |
 | `fix-files` | one worker for each file until a command passes on it, with a logbook | `files`; `test`, a command with the file as `$1` |
 | `test-first` | one agent writes a test that fails because of the bug, the user says yes to it, another fixes the code | `bug`, in words; `test`, the path of the new test; `run`, the test command, to which that path is added. Optional: `protect` (paths the fixer may not change), `allow` |
 
@@ -132,7 +133,7 @@ Every other column must accept NULL, because an agent may add a row with an id a
 |---|---|
 | `await book.add([{ id, ... }])` | new rows; one that exists stays as it is |
 | `await book.open('fix', 3)` | rows still to do: not passed, not skipped, fewer than 3 attempts |
-| `await book.work('fix', row, prompt, { isolation: 'worktree' })` | hands one row to an agent and tells it how to record; returns what `subgoal()` returns |
+| `await book.work('fix', row, prompt, { isolation: 'worktree' })` | hands one row to an agent and tells it how to record; returns what `subgoal()` returns. With `add: false` the agent is not invited to add rows |
 | `await book.verify('fix', 'command "$1"', row => [row.id])` | runs the command for every row that is not skipped, one at a time. A `done` that fails goes back to open, with the output in its note. Returns `{ passed, failing, skipped, refused }` |
 | `await book.rows()` | all rows |
 
