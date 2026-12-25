@@ -75,6 +75,21 @@ Plain JavaScript in the format of Claude Code's workflow scripts. First `export 
 - **A check that crashes is not work to do.** Let it exit 1 for "not done" and something else when it breaks, and stop on that, before paying for agents: `if (!r.ok && r.code !== 1) throw new Error(r.tail)`.
 - **Keep items small.** An agent that dies goes on from its files in a new session. Put a step that must not happen twice (a push, a message) behind a `check` that sees whether it happened.
 
+## Two that are ready to run
+
+They ship with the skill, run by name in any repository, and are folders to copy: `flows/<name>/`, beside this guide.
+
+| Name | What it does | `--args` |
+|---|---|---|
+| `fix-files` | one worker for each file until a command passes on it, with a logbook | `files`; `test`, a command with the file as `$1` |
+| `test-first` | one agent writes a test that fails because of the bug, the user says yes to it, another fixes the code | `bug`, in words; `test`, the path of the new test; `run`, the test command, to which that path is added. Optional: `protect` (paths the fixer may not change), `allow` |
+
+```bash
+FLOW run test-first --dir . --args '{"bug":"slugify(\"a  b\") gives a--b, it should give a-b","test":"tests/test_slug_spaces.py","run":"python3 -m pytest -q","protect":["tests"]}'
+```
+
+`test-first` stops with the test and its failure in `reason`. **Show the user both:** the command only knows that the test fails, not that it fails for the right reason. Then `FLOW resume RUN --answer yes`, or `FLOW feedback RUN test "their words"`, which asks again. The test runner has to exit 1 when a test fails.
+
 ## An example
 
 **The whole pattern:** skip what passes already, fix the rest side by side, apply the patches, check everything again.
