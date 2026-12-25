@@ -75,7 +75,7 @@ Plain JavaScript in the format of Claude Code's workflow scripts. First `export 
 - **A check that crashes is not work to do.** Let it exit 1 for "not done" and something else when it breaks, and stop on that, before paying for agents: `if (!r.ok && r.code !== 1) throw new Error(r.tail)`.
 - **Keep items small.** An agent that dies goes on from its files in a new session. Put a step that must not happen twice (a push, a message) behind a `check` that sees whether it happened.
 
-## Two that are ready to run
+## Ready to run
 
 They ship with the skill, run by name in any repository, and are folders to copy: `flows/<name>/`, beside this guide.
 
@@ -83,6 +83,7 @@ They ship with the skill, run by name in any repository, and are folders to copy
 |---|---|---|
 | `fix-files` | one worker for each file until a command passes on it, with a logbook | `files`; `test`, a command with the file as `$1` |
 | `test-first` | one agent writes a test that fails because of the bug, the user says yes to it, another fixes the code | `bug`, in words; `test`, the path of the new test; `run`, the test command, to which that path is added. Optional: `protect` (paths the fixer may not change), `allow` |
+| `prove-bugs` | agents look for bugs, others prove each one with a failing test, the user chooses, others fix. A logbook keeps what was found, proved and set aside, so a later run looks further | `look`, a list of places in words; `test`, the path of a new test with `{id}` in it; `run`, as above. Optional: `most` (bugs per place, 3), `protect`, `allow` |
 
 ```bash
 FLOW run test-first --dir . --args '{"bug":"slugify(\"a  b\") gives a--b, it should give a-b","test":"tests/test_slug_spaces.py","run":"python3 -m pytest -q","protect":["tests"]}'
@@ -132,7 +133,7 @@ Every other column must accept NULL, because an agent may add a row with an id a
 |---|---|
 | `await book.add([{ id, ... }])` | new rows; one that exists stays as it is |
 | `await book.open('fix', 3)` | rows still to do: not passed, not skipped, fewer than 3 attempts |
-| `await book.work('fix', row, prompt, { isolation: 'worktree' })` | hands one row to an agent and tells it how to record; returns what `subgoal()` returns |
+| `await book.work('fix', row, prompt, { isolation: 'worktree' })` | hands one row to an agent and tells it how to record; returns what `subgoal()` returns. With `add: false` the agent is not invited to add rows |
 | `await book.verify('fix', 'command "$1"', row => [row.id])` | runs the command for every row that is not skipped, one at a time. A `done` that fails goes back to open, with the output in its note. Returns `{ passed, failing, skipped, refused }` |
 | `await book.rows()` | all rows |
 
