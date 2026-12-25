@@ -75,13 +75,14 @@ Plain JavaScript in the format of Claude Code's workflow scripts. First `export 
 - **A check that crashes is not work to do.** Let it exit 1 for "not done" and something else when it breaks, and stop on that, before paying for agents: `if (!r.ok && r.code !== 1) throw new Error(r.tail)`.
 - **Keep items small.** An agent that dies goes on from its files in a new session. Put a step that must not happen twice (a push, a message) behind a `check` that sees whether it happened.
 
-## Two that are ready to run
+## Ready to run
 
 They ship with the skill, run by name in any repository, and are folders to copy: `flows/<name>/`, beside this guide.
 
 | Name | What it does | `--args` |
 |---|---|---|
 | `fix-files` | one worker for each file until a command passes on it, with a logbook | `files`; `test`, a command with the file as `$1` |
+| `stronger-tests` | agents think up small bugs, a command plants each one and keeps those that no test catches, others write a test that does. The bugs are only ever in a copy of the files, which has no `.git` | `files`; `test`, the path for the new tests with `{name}` in it; `run`, the test command, to which a path is added. Optional: `most` (bugs per file, 4), `allow` |
 | `test-first` | one agent writes a test that fails because of the bug, the user says yes to it, another fixes the code | `bug`, in words; `test`, the path of the new test; `run`, the test command, to which that path is added. Optional: `protect` (paths the fixer may not change), `allow` |
 
 ```bash
