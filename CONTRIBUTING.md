@@ -11,6 +11,7 @@ Read in this order:
 |---|---|
 | [`subgoal/provider.py`](subgoal/provider.py) | The whole contract between the loop and an agent, about 30 lines. |
 | [`subgoal/loop.py`](subgoal/loop.py) | The loop itself: `run_loop()`, the prompt template, the limits, the stop reasons, the plan, the same-chat follow-up, the report. |
+| [`subgoal/feedback.py`](subgoal/feedback.py) | What `--feedback` takes from the earlier run's record, and what it refuses. |
 | [`subgoal/judge.py`](subgoal/judge.py) | The judge's prompt and the strict parse of its verdict line. |
 | [`subgoal/claude_code.py`](subgoal/claude_code.py) | The `claude -p` command line, its judge variant (no edit tools), and how its JSON events become a `Reply` with a trace of the tool calls. |
 | [`subgoal/opencode.py`](subgoal/opencode.py) | The same for `opencode run` (opencode 1): permissions as one config, JSON events as a `Reply`. |
@@ -18,13 +19,24 @@ Read in this order:
 | [`subgoal/cli.py`](subgoal/cli.py) | The arguments, the `PROVIDERS` registry, `--dry-run`. |
 | [`subgoal/process.py`](subgoal/process.py) | When curious: a time limit that also stops everything the child started. |
 
+The workflows are separate, in JavaScript, and use subgoal only through its command line:
+
+| File | What is in it |
+|---|---|
+| [`flow/journal.mjs`](flow/journal.mjs) | What a run remembers, and the one rule that says when a remembered answer still counts. |
+| [`flow/calls.mjs`](flow/calls.mjs) | One agent call: its folder, its subgoal, its patch, and what happens to it after a crash. |
+| [`flow/run.mjs`](flow/run.mjs) | The functions a script gets, the feedback on one item, the bill. |
+| [`flow/logbook.mjs`](flow/logbook.mjs) | The table agents write to and the script checks. |
+| [`flow/flow.mjs`](flow/flow.mjs) | The command line. |
+
 ## Running the tests
 
 ```bash
 python3 -m unittest discover -s tests
 ```
 
-They need no model and take a few seconds. The loop and the judge are driven by a
+They need no model and take about a minute, most of it the workflows (`tests/test_flow.py`, skipped without Node 22.13): the real
+`flow.mjs` calls the real subgoal, which calls a fake `claude`. The loop and the judge are driven by a
 `FakeProvider` ([`tests/fake.py`](tests/fake.py)) that plays scripted steps; the docstrings of
 [`tests/test_loop.py`](tests/test_loop.py) and [`tests/test_judge.py`](tests/test_judge.py) map
 every stop reason to the tests that reach it. The provider tests parse recorded real outputs
@@ -45,7 +57,7 @@ local server on 127.0.0.1 that plays a script. It is skipped when the variable i
 
 ## The size rule
 
-The loop core is capped at 585 non-blank lines, not counting the provider modules, and each
+The loop core is capped at 670 non-blank lines, not counting the provider modules, and each
 provider module at 100. `test_S1_size_budget` in [`tests/test_cli.py`](tests/test_cli.py)
 enforces it. If a change needs more lines, something else should get simpler first.
 
