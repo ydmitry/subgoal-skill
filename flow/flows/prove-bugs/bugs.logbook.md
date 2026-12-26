@@ -30,7 +30,7 @@ CREATE TABLE bugs (
 | Stage | Ready when | Done | Skip |
 |---|---|---|---|
 | prove | not proved, fewer than 2 attempts | its test fails on the code as it is | the code is right, or no test can show it |
-| fix | proved, and chosen by the user | its test passes | set aside |
+| fix | proved, and chosen by the user | its test passes, and the suite with it | set aside, or a test that was there before asks for the opposite |
 
 ## Queries
 
