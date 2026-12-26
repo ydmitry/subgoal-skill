@@ -82,7 +82,7 @@ They ship with the skill, run by name in any repository, and are folders to copy
 | Name | What it does | `--args` |
 |---|---|---|
 | `fix-files` | one worker for each file until a command passes on it, with a logbook | `files`; `test`, a command with the file as `$1` |
-| `stronger-tests` | agents think up small bugs, a command plants each one and keeps those that no test catches, others write a test that does. The bugs are only ever in a copy of the files, which has no `.git` | `files`; `test`, the path for the new tests with `{name}` in it; `run`, the test command, to which a path is added. Optional: `most` (bugs per file, 4), `allow` |
+| `stronger-tests` | agents think up small bugs, a command plants each one and keeps those that no test catches, others write a test that does. A place where the code looks wrong today gets no test: it is in `suspects`, to show to the user. The bugs are only ever in a copy of the files, which has no `.git` | `files`; `test`, the path for the new tests with `{name}` in it; `run`, the test command, to which a path is added. Optional: `most` (bugs per file, 4), `allow` |
 | `test-first` | one agent writes a test that fails because of the bug, the user says yes to it, another fixes the code | `bug`, in words; `test`, the path of the new test; `run`, the test command, to which that path is added. Optional: `protect` (paths the fixer may not change), `allow` |
 
 ```bash
