@@ -295,6 +295,21 @@ class Resume(FlowCase):
         self.is_(("done", True), "status", "value")
         self.assertEqual((self.tree("n"), self.tree("extra")), ("9", "9"))
 
+    def test_Ra_a_lock_that_a_killed_git_left_does_not_stop_a_resume(self):
+        body = "const r = await agent('n', { isolation: 'worktree' }); return (await apply(r.patch)).ok"
+        rid = self.crash_in_git("*calls*commit*", body, "write('n', '9')")
+        run = self.top / "data/subgoal/flow/runs" / rid
+        gits = [Path(subprocess.run(["git", "-C", wt, "rev-parse", "--absolute-git-dir"], capture_output=True, text=True, check=True).stdout.strip())
+                for wt in (run / "wt", next((run / "calls").glob("*/wt")))]
+        locks = [g / "index.lock" for g in gits]                # a git that is killed between its steps leaves this empty file
+        own = self.repo / ".git" / "index.lock"                 # the user's own git may be at work in the repository
+        for lock in (*locks, own):
+            lock.write_text("")
+        self.flow("resume", rid)
+        self.is_(("done", True, 1), "status", "value", "agents")
+        self.assertEqual(([lock.exists() for lock in locks], own.exists()), ([False, False], True))
+        self.assertEqual(self.tree("n"), "9")
+
     def test_R11_a_stop_during_a_command_ends_all_of_it(self):
         self.claude("")
         child = subprocess.Popen(["node", FLOW, "run", self.script(f"await check('echo > {self.top}/at; sleep 41; echo {self.top}/x'); await agent('never')"),
