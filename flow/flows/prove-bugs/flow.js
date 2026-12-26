@@ -1,7 +1,7 @@
 export const meta = { name: 'prove-bugs', description: 'Agents look for bugs, a failing test has to prove each one, you choose which to fix, and other agents fix those' }
 // args: look (places, in words), test (the path of a new test, with {id} in it), run (the test command; a path is put after it);
-// optional: most (bugs per place, default 3), protect, allow
-const { look, test: where, run, most = 3, protect = [], allow = [] } = args ?? {}
+// optional: most (bugs per place, default 3), protect, allow (what a fixer may run; default: any command, as for the other agents)
+const { look, test: where, run, most = 3, protect = [], allow = ['Bash', 'Read'] } = args ?? {}
 if (!look?.length || !where?.includes('{id}') || !run) throw new Error('--args needs look (a list), test (a path with {id} in it) and run')
 const BUGS = { type: 'object', required: ['bugs'], properties: { bugs: { type: 'array', items: { type: 'object', required: ['name', 'file', 'claim', 'fails_when'],
   properties: { name: { type: 'string' }, file: { type: 'string' }, claim: { type: 'string' }, fails_when: { type: 'string' } } } } } }
@@ -9,6 +9,8 @@ const word = s => /^[\w./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`  
 const at = r => where.replace(/^(\.\/)+/, '').replace('{id}', r.id)
 const gone = r => r.fix_status === 'skip' || (r.fix_attempts >= 3 && r.fix_verified !== 'pass')            // set aside, or given up: it has no test any more
 const PROVED = ['bash "$FLOW_DIR/proved.sh" "$1" "$2" "$3"', r => [at(r), run, gone(r) ? 'gone' : r.fix_verified === 'pass' ? 'fixed' : 'open']]
+const others = (r, left) => left.filter(o => o.id !== r.id).map(at)
+const tests = r => { const dir = where.replace(/^(\.\/)+/, '').split('{id}')[0].split('/').slice(0, -1).join('/'); return dir && !r.file.replace(/^(\.\/)+/, '').startsWith(`${dir}/`) ? dir : '' }      // the folder of the tests, unless the code is in it too
 const FIXED = [`test -f "$1" && ${run} "$1"`, r => [at(r)]]
 const proven = r => r.prove_verified === 'pass' && r.prove_status !== 'skip', waiting = r => proven(r) && r.fix_verified !== 'pass' && !gone(r)
 // A test that leaves the work is kept beside the run, for feedback that builds on it
@@ -27,9 +29,9 @@ phase('Look')
 const old = await bugs.rows(), names = new Map(old.map(r => [r.id, r.file]))
 const known = old.map(r => `- ${r.id}, in ${r.file}: ${r.claim}`).join('\n') || '(none yet)'
 const found = await parallel(look.map(place => () =>
-  agent(md('look.md', { place, most, known }), { label: `look ${place}`, schema: BUGS, isolation: 'worktree' })))
+  agent(md('look.md', { place, most, known, run }), { label: `look ${place}`, schema: BUGS, isolation: 'worktree' })))
 const fresh = []
-for (const { name, file, claim, fails_when } of found.flatMap(f => (f?.bugs ?? []).slice(0, most))) {
+for (const { name, file, claim, fails_when } of found.flatMap(f => (f?.bugs ?? []).slice(0, most)).map(b => ({ ...b, file: b.file.replace(/^\/.*\/calls\/[^/]+\/wt\//, '') }))) {      // a whole path is one of the agent's own worktree
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 50)
   let id = slug || 'bug_1'
   const taken = async () => names.has(id) ? !slug || names.get(id) !== file : (await check('[ -e "$1" ]', { argv: [at({ id })] })).ok
@@ -67,17 +69,19 @@ while (!chosen) {
   else if (/^(none|no|n)\W*$/i.test(said)) chosen = []
   else { const picked = said.split(/[\s,]+/).filter(Boolean); if (picked.length && picked.every(n => ids.includes(n))) chosen = picked; else again = `(Not understood: "${said}".) ` }
 }
+const why = new Map()                          // of a fix that did not go in: the logbook only knows how the test ends without it
 const aside = proved.filter(r => !chosen.includes(r.id))
 for (const r of aside) { await check('"$FLOW_DIR/../book" note bugs fix "$1" skip "the user set it aside"', { argv: [r.id] }); await drop(r) }
 
 for (let pass = 1; pass <= 3; pass++) {
-  const open = (await bugs.rows()).filter(waiting), files = [...new Set(open.map(r => r.file))]
-  if (!open.length) break
+  const now = await bugs.rows(), open = now.filter(waiting), left = now.filter(r => waiting(r) || (chosen.includes(r.id) && r.fix_verified !== 'pass')), files = [...new Set(open.map(r => r.file))]
+  if (!open.length) break                       // left: also those given up in this run, whose failing tests are still there
   phase(`Fix, pass ${pass}: ${open.length} open`)
   await parallel(files.map(file => async () => {              // the files side by side; the bugs of one file in turn, or their patches collide
     for (const r of open.filter(r => r.file === file)) {
-      const f = await bugs.work('fix', r, md('fix.md', { ...r, test: at(r) }),
-        { isolation: 'worktree', check: `${run} ${word(at(r))}`, protect: [at(r), ...protect], steps: 2, add: false, allow })
+      const f = await bugs.work('fix', r, md('fix.md', { ...r, fix_note: why.get(r.id) ?? r.fix_note, test: at(r), run, others: others(r, left).join(', ') || '(none)' }),
+        { isolation: 'worktree', check: ['bash "$FLOW_DIR/fixed.sh"', at(r), run, tests(r), ...others(r, left)].map((w, i) => i ? word(w) : w).join(' '), protect: [at(r), ...protect], steps: 2, add: false, allow })
+      if (!f.met) why.set(r.id, `The try before this one is not in the code. It ended with ${f.reason}. Its last words:\n${f.text}`)
       if (f.met && !(await apply(f.patch)).ok) log(`the fix of ${r.id} collides with another one; it is tried again`)
     }
   }))
@@ -89,5 +93,5 @@ const not_fixed = rows.filter(r => proven(r) && !fixed(r) && !aside.some(a => a.
 for (const r of not_fixed) await drop(r)        // the patch leaves no failing test behind
 const after = await check(run)
 return { ok: after.ok && !not_fixed.length, fixed: rows.filter(fixed).map(r => r.id), set_aside: aside.map(r => r.id),
-  not_fixed: not_fixed.map(r => ({ id: r.id, why: r.fix_note })), suite: after.tail.slice(-1000),
+  not_fixed: not_fixed.map(r => ({ id: r.id, why: r.fix_status === 'skip' ? r.fix_note : why.get(r.id) ?? r.fix_note })), suite: after.tail.slice(-1000),
   not_proved: rows.filter(r => !proven(r)).map(r => ({ id: r.id, claim: r.claim, why: r.prove_note })) }

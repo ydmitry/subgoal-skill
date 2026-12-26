@@ -84,7 +84,7 @@ They ship with the skill, run by name in any repository, and are folders to copy
 |---|---|---|
 | `fix-files` | one worker for each file until a command passes on it, with a logbook | `files`; `test`, a command with the file as `$1` |
 | `test-first` | one agent writes a test that fails because of the bug, the user says yes to it, another fixes the code | `bug`, in words; `test`, the path of the new test; `run`, the test command, to which that path is added. Optional: `protect` (paths the fixer may not change), `allow` |
-| `prove-bugs` | agents look for bugs, others prove each one with a failing test, the user chooses, others fix. A logbook keeps what was found, proved and set aside, so a later run looks further | `look`, a list of places in words; `test`, the path of a new test with `{id}` in it; `run`, as above. Optional: `most` (bugs per place, 3), `protect`, `allow` |
+| `prove-bugs` | agents look for bugs, others prove each one with a failing test, the user chooses, others fix. A fix goes in only when the whole suite passes with it. A logbook keeps what was found, proved and set aside, so a later run looks further | `look`, a list of places in words; `test`, the path of a new test with `{id}` in it; `run`, as above. Optional: `most` (bugs per place, 3), `protect`, `allow` |
 
 ```bash
 FLOW run test-first --dir . --args '{"bug":"slugify(\"a  b\") gives a--b, it should give a-b","test":"tests/test_slug_spaces.py","run":"python3 -m pytest -q","protect":["tests"]}'

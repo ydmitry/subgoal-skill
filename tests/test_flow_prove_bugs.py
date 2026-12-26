@@ -232,6 +232,89 @@ class ProveBugs(test_flow.FlowCase):
         self.answer("all")
         self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["neg_keeps_sign", "add_subtracts"]), f"{self.out}{self.said}")
 
+    def test_Pj_a_fix_that_breaks_a_test_of_the_repository_stays_out(self):
+        self.start("""
+            if look: text = found("neg keeps sign", "add subtracts")
+            elif fix and row == "neg_keeps_sign": write("calc.py", Path("calc.py").read_text().replace("return a\\n", "return -a\\n").replace("a * b", "a * -b"))
+            else: usual()""")
+        self.answer("all")
+        self.is_(("done",), "status")
+        value = self.out["value"]
+        self.assertEqual((value["ok"], value["fixed"], [r["id"] for r in value["not_fixed"]]), (False, ["add_subtracts"], ["neg_keeps_sign"]))
+        self.assertEqual(self.tree("calc.py"), CALC.replace("a - b", "a + b"))
+        self.assertIn("OK", value["suite"])
+        told = [c["prompt"] for c in self.calls() if "Fix this bug in" in c["prompt"] and "neg_keeps_sign" in c["prompt"]]
+        self.assertIn("test_mul", told[1])                                          # the second step sees which test it broke
+
+    def test_Pk_a_fixer_may_not_change_the_tests_that_are_there(self):
+        (self.repo / "tests").mkdir()
+        self.git("mv", "test_ok.py", "tests/test_ok.py")
+        (self.repo / "run.sh").write_text('if [ -n "$1" ]; then python3 "$1"; else for t in tests/test_*.py; do python3 $t || exit 1; done; fi\n')
+        self.git("add", "-A")
+        self.git("commit", "-qm", "tests")
+        self.start("""
+            HEAD = "import sys; sys.path.insert(0, '.')\\n" + HEAD
+            if look: text = found("add subtracts")
+            elif prove: write("tests/test_add_subtracts.py", HEAD + BUGS[row] + "\\nunittest.main()\\n"); note("done", "it fails")
+            else: usual(); write("tests/test_ok.py", "")""", test="tests/test_{id}.py", run="PYTHONPATH=. bash run.sh")
+        self.assertIn("1 proved", self.out["reason"])
+        self.answer("all")
+        self.assertEqual((self.out["value"]["ok"], [r["id"] for r in self.out["value"]["not_fixed"]]), (False, ["add_subtracts"]), self.out)
+        self.assertIn("test_mul", self.tree("tests/test_ok.py"))
+
+    def test_Pl_a_fixer_may_run_any_command_and_hears_of_the_other_new_tests(self):
+        self.start()
+        self.answer("all")
+        fixers = [c for c in self.calls() if "Fix this bug in" in c["prompt"]]
+        self.assertEqual(len(fixers), 2)
+        for c in fixers:
+            self.assertIn("Bash", c["argv"])
+        self.assertIn("test_neg_keeps_sign.py", fixers[0]["prompt"].split("THE LOGBOOK")[0])
+
+    def test_Pm_whoever_looks_is_told_how_to_run_the_tests(self):
+        self.start("text = found()")
+        self.assertIn(ARGS["run"], self.calls()[0]["prompt"])
+
+    def test_Pn_a_skipped_bug_does_not_stand_in_the_way_of_the_next_fix(self):
+        self.start("""
+            if look: text = found("neg keeps sign", "add subtracts")
+            elif fix and row == "neg_keeps_sign": note("skip", "an old test asks for the opposite")
+            elif fix and sum("bugs fix 'add_subtracts' done" in line for line in open(here / "calls")) <= 2: text = "no idea yet"
+            else: usual()""")
+        self.answer("all")
+        value = self.out["value"]
+        self.assertEqual((value["fixed"], value["not_fixed"]), (["add_subtracts"], [{"id": "neg_keeps_sign", "why": "an old test asks for the opposite"}]), self.out)
+        self.assertIn("no idea yet", [c["prompt"] for c in self.calls() if "Fix this bug in" in c["prompt"] and "add subtracts!" in c["prompt"]][2])
+
+    def test_Po_a_suite_that_writes_ignored_files_beside_the_tests(self):
+        (self.repo / "tests").mkdir()
+        self.git("mv", "test_ok.py", "tests/test_ok.py")
+        (self.repo / ".gitignore").write_text("__pycache__/\n*.log\n")
+        (self.repo / "run.sh").write_text('echo $RANDOM >> tests/last.log; if [ -n "$1" ]; then python3 "$1"; else for t in tests/test_*.py; do python3 $t || exit 1; done; fi\n')
+        self.git("add", "-A")
+        self.git("commit", "-qm", "tests")
+        self.start("""
+            HEAD = "import sys; sys.path.insert(0, '.')\\n" + HEAD
+            if look: text = found("add subtracts")
+            elif prove: write("tests/test_add_subtracts.py", HEAD + BUGS[row] + "\\nunittest.main()\\n"); note("done", "it fails")
+            else: usual()""", test="tests/test_{id}.py", run="PYTHONPATH=. bash run.sh")
+        self.answer("all")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["add_subtracts"]), self.out)
+
+    def test_Pp_code_beside_its_tests_named_by_its_whole_path(self):
+        (self.repo / "pkg").mkdir()
+        self.git("mv", "calc.py", "test_ok.py", "pkg/")
+        (self.repo / "run.sh").write_text('cd pkg; if [ -n "$1" ]; then python3 -m unittest -q $(basename $1); else python3 -m unittest -q; fi\n')
+        self.git("add", "-A")
+        self.git("commit", "-qm", "pkg")
+        self.start("""
+            if look: text = found("add subtracts").replace('"calc.py"', json.dumps(os.getcwd() + "/pkg/calc.py"))
+            elif prove: write("pkg/test_add_subtracts.py", HEAD + BUGS[row]); note("done", "it fails")
+            else: write("pkg/calc.py", Path("pkg/calc.py").read_text().replace("a - b", "a + b"))""", test="pkg/test_{id}.py", run="bash run.sh")
+        self.answer("all")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["add_subtracts"]), self.out)
+        self.assertEqual(self.book("SELECT file FROM bugs"), [("pkg/calc.py",)])
+
     def test_P8_missing_values_start_no_agent(self):
         self.assertIn("{id}", self.start(test="test.py")["reason"])
         self.assertEqual(self.calls(), [])
