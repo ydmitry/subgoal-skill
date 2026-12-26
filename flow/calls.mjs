@@ -32,6 +32,21 @@ export function addTree(repo, tree, at, link) {         // link: ignored folders
   for (const l of link) if (fs.existsSync(path.join(repo, l)) && !fs.existsSync(path.join(tree, l))) fs.symlinkSync(path.join(repo, l), path.join(tree, l))
 }
 
+// A git that was killed leaves its index.lock, and every later git in that worktree fails on it. It is removed once nothing of the
+// run is at work there: `calls` are those that work in this tree, `groups` the commands. Only a worktree's own git folder names it
+// in `gitdir`, so a lock of the user's repository, or of another worktree, is never taken for ours.
+export async function unlock(tree, calls, groups, say) {
+  const home = git(tree, 'rev-parse', '--absolute-git-dir').trim(), link = path.join(home, 'gitdir'), lock = path.join(home, 'index.lock')
+  if (!fs.existsSync(link) || path.resolve(home, fs.readFileSync(link, 'utf8').trim()) !== path.join(fs.realpathSync(tree), '.git')) return
+  const names = [` ${tree} `, ...calls.map(c => `${c.file('records')}/`)]       // a git or a subgoal names the tree, an agent its records
+  const alive = group => { try { return process.kill(-group, 0) } catch { return false } }
+  for (let told = false; fs.existsSync(lock); await sleep(300)) {
+    if (!groups.some(alive) && !processes().some(p => names.some(n => p.command.includes(n)))) return fs.rmSync(lock, { force: true })
+    if (!told) say(`${lock} is there, and something is still at work in that worktree: waiting for it`)
+    told = true
+  }
+}
+
 export class Call {
   constructor(dir, tree) { this.dir = dir; this.tree = tree }       // tree: the folder its subgoal works in
   file(name) { return path.join(this.dir, name) }
@@ -42,7 +57,7 @@ export class Call {
       .filter(f => fs.existsSync(f)).sort().map(f => ({ id: path.basename(path.dirname(f)), ...JSON.parse(fs.readFileSync(f, 'utf8')) }))
   }
   tokens() { return this.records().reduce((n, r) => n + (r.tokens ?? 0), 0) }
-  working() { const pid = +this.text('pid'); return pid > 0 && processes().some(p => p.pid === pid && p.command.includes('-m subgoal')) }
+  working(all = processes()) { const pid = +this.text('pid'); return pid > 0 && all.some(p => p.pid === pid && p.command.includes('-m subgoal')) }
 
   // The run asked for by `argv`, brought to its end. `seen`: how many records there were before it. After a crash its record may
   // be there already (take it), still be written (wait), or be cut (go on from its work, in the same folder).
@@ -51,8 +66,10 @@ export class Call {
     let last = this.records().slice(seen).at(-1)
     const begun = last?.steps > 0, over = last?.status === 'ended' && last.stop_reason !== 'interrupted' && !this.down(last)
     if (over) say(`${path.basename(this.dir)} had finished: its result is taken`)
-    else {
-      this.reap(); charge()
+    else this.reap()
+    if (this.tree === this.file('wt')) await unlock(this.tree, [this], [], say)     // the run's own tree is shared: tidy() did that one
+    if (!over) {
+      charge()
       const before = this.records().length
       await this.start(begun ? ['--feedback', CUT] : argv, live, env)
       if (this.records().length === before) throw new Error(this.text('err').trim().split('\n').at(-1) || 'subgoal wrote no record')
@@ -64,8 +81,8 @@ export class Call {
     return last
   }
   down(record) { return record.stop_reason === 'provider_failed' && DOWN.test(record.error) }
-  reap() {                                                          // an agent whose subgoal was killed goes on alone: --add-dir names its records
-    for (const p of processes()) if (p.command.includes(`${this.file('records')}/`) && p.pid !== process.pid) try { process.kill(-p.pid, 'SIGKILL') } catch {}
+  reap(all = processes()) {                                         // an agent whose subgoal was killed goes on alone: --add-dir names its records
+    for (const p of all) if (p.command.includes(`${this.file('records')}/`) && p.pid !== process.pid) try { process.kill(-p.pid, 'SIGKILL') } catch {}
   }
   start(argv, live, env) {
     const io = ['ignore', fs.openSync(this.file('out'), 'a'), fs.openSync(this.file('err'), 'a')]

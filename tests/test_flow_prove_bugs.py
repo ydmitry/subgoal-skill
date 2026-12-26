@@ -98,7 +98,7 @@ class ProveBugs(test_flow.FlowCase):
         self.is_(("done", 6), "status", "agents")                                   # two looks, two tries each, and nothing to ask
         self.assertEqual([r["id"] for r in self.out["value"]["not_proved"]], ["neg_keeps_sign", "mul_is_wrong"])
         self.assertEqual(self.tree("calc.py"), CALC)
-        self.assertIn("ended with exit 0", self.calls()[-1]["prompt"] + self.calls()[-2]["prompt"])       # the second try is told why
+        self.assertEqual(sum("ended with exit 0" in c["prompt"] for c in self.calls()), 1)              # the second try is told why; the two run side by side
 
     def test_P5_a_fix_whose_patch_nobody_took_is_open_again(self):
         self.start()
