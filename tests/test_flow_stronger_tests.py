@@ -14,7 +14,7 @@ ARGS = {"files": ["shop.py"], "test": "test_{name}_more.py", "run": "python3 -m 
 AGENTS = f"""
     HEAD = {HEAD!r}
     plant = "Think up at most" in P
-    def bugs(*pairs): return "```json\\n" + json.dumps({{"bugs": [{{"old": o, "new": n, "why": "5000"}} for o, n in pairs]}}) + "\\n```"
+    def bugs(*pairs): return "```json\\n" + json.dumps({{"bugs": [{{"old": o, "new": n, "why": "5000", "today": "the name says so"}} for o, n in pairs]}}) + "\\n```"
     LIMIT, CAUGHT, NOWHERE = (">= 5000", "> 5000"), ("cents - cents", "cents + cents"), ("not there", "x")
     def more(line):
         old = Path("test_shop_more.py").read_text() if Path("test_shop_more.py").exists() else HEAD
@@ -141,6 +141,76 @@ class StrongerTests(test_flow.FlowCase):
         self.start("", run="git rev-parse HEAD && python3 -m unittest -q")
         self.is_(("error", 0), "status", "agents")
         self.assertIn("in a copy", self.out["reason"])
+
+    def test_Md_a_result_that_looks_wrong_today_gets_no_test_and_is_told(self):
+        self.start("""
+            if plant: text = bugs(LIMIT, ("cents * percent", "cents * min(percent, 50)")).replace('{"bugs"', '{"suspects": ["off(1, -5) gives a surcharge"], "bugs"')
+            elif "min(percent" in P: more("    def test_all_off(self): self.assertEqual(shop.off(100, 100), 0)\\n")
+            else: sh("node \\"$FLOW_DIR/plant.mjs\\" suspect shop-1 'the page says free over 5000, not from 5000'")""")
+        self.is_(("done", 3), "status", "agents")
+        self.assertEqual(len(self.calls()), 3)                                      # no second step that talks it into a test
+        value = self.out["value"]
+        self.assertEqual((value["ok"], value["planted"], value["caught_now"], value["still_missed"]), (True, 2, 1, []), self.out)
+        self.assertEqual(value["suspects"], [{"file": "shop.py", "what": "off(1, -5) gives a surcharge"},
+                                             {"file": "shop.py", "what": "the page says free over 5000, not from 5000", "old": ">= 5000", "new": "> 5000"}])
+        self.assertNotIn("5000", self.tree("test_shop_more.py"))
+
+    def test_Me_a_suspect_that_the_user_calls_right_gets_its_test_by_feedback(self):
+        self.start("""if plant: text = bugs(LIMIT)
+elif "it is right" in P: sh("node \\"$FLOW_DIR/plant.mjs\\" right shop-1"); more(EDGE)
+else: sh("node \\"$FLOW_DIR/plant.mjs\\" suspect shop-1 'looks wrong'")""")
+        self.assertEqual([s["what"] for s in self.out["value"]["suspects"]], ["looks wrong"], self.out)
+        self.flow("feedback", self.out["run"], "shop-1", "it is right, write the test")
+        self.assertEqual((self.out["value"]["caught_now"], self.out["value"]["suspects"]), (1, []), self.out)
+        self.assertIn("test_free_from_5000", self.tree("test_shop_more.py"))
+
+    def test_Mf_the_writer_reads_why_today_is_right_and_may_run_any_command(self):
+        self.start("if plant: text = bugs(LIMIT)\nelse: more(EDGE)")
+        writer = self.calls()[1]
+        self.assertIn("the name says so", writer["prompt"])
+        self.assertIn("Bash", writer["argv"])
+        self.assertIn(ARGS["run"], self.calls()[0]["prompt"])
+
+    SUSPECT = """
+def suspect(i, why): sh(f"node \\"$FLOW_DIR/plant.mjs\\" suspect {i} '{why}'")
+def right(i): sh(f"node \\"$FLOW_DIR/plant.mjs\\" right {i}")
+TWO = bugs(LIMIT, ("cents * percent", "cents * min(percent, 50)"))
+ALL_OFF = "    def test_all_off(self): self.assertEqual(shop.off(100, 100), 0)\\n"
+"""
+
+    def test_Mg_a_suspect_with_a_test_beside_it_loses_the_test(self):
+        self.start(self.SUSPECT + "if plant: text = bugs(LIMIT)\nelif 'has to be as it was' in P: Path('test_shop_more.py').unlink()\nelse: more(EDGE); suspect('shop-1', 'over, not from')")
+        value = self.out["value"]
+        self.assertEqual((value["caught_now"], [s["what"] for s in value["suspects"]]), (0, ["over, not from"]), self.out)
+        self.assertEqual(Path(self.out["patch"]).read_text(), "")
+
+    def test_Mh_a_suspect_that_another_test_asks_for_is_told_all_the_same(self):
+        self.start(self.SUSPECT + "if plant: text = bugs(LIMIT, ('cents >= 5000', 'cents >= 5001'))\nelif '5001' in P: more(EDGE)\nelse: suspect('shop-1', 'over, not from')")
+        value = self.out["value"]
+        self.assertEqual((value["planted"], value["caught_now"], [(s["what"], s["tested"]) for s in value["suspects"]]), (2, 1, [("over, not from", True)]), self.out)
+
+    def test_Mi_feedback_that_today_is_wrong_takes_the_test_out(self):
+        self.start(self.SUSPECT + "if plant: text = bugs(LIMIT)\nelif 'it is wrong' in P: Path('test_shop_more.py').unlink(); suspect('shop-1', 'over, not from')\nelse: more(EDGE)")
+        self.assertEqual(self.out["value"]["caught_now"], 1)
+        self.flow("feedback", self.out["run"], "shop-1", "it is wrong, drop the test")
+        value = self.out["value"]
+        self.assertEqual((value["caught_now"], [s["what"] for s in value["suspects"]], Path(self.out["patch"]).read_text()), (0, ["over, not from"], ""), self.out)
+
+    def test_Mj_feedback_on_a_test_may_rename_it(self):
+        self.start("if plant: text = bugs(LIMIT)\nelif 'better name' in P: write('test_shop_more.py', HEAD + EDGE.replace('test_free_from_5000', 'test_no_fee_at_the_limit'))\nelse: more(EDGE)")
+        self.flow("feedback", self.out["run"], "shop-1", "give it a better name")
+        self.assertIn("test_no_fee_at_the_limit", self.tree("test_shop_more.py"))
+        self.assertNotIn("test_free_from_5000", self.tree("test_shop_more.py"))
+        self.assertEqual(self.out["value"]["caught_now"], 1, self.out)
+
+    def test_Mk_a_suspect_called_right_after_another_test_went_in(self):
+        self.start(self.SUSPECT + "if plant: text = TWO\nelif 'min(percent' in P: more(ALL_OFF)\nelif 'it is right' in P: right('shop-1'); more(EDGE)\n"
+                   "elif 'is written already' in P: more(EDGE)\nelse: suspect('shop-1', 'over, not from')")
+        self.flow("feedback", self.out["run"], "shop-1", "it is right, write the test")
+        value = self.out["value"]
+        self.assertEqual((value["caught_now"], value["suspects"], value["still_missed"]), (2, [], []), self.out)
+        for name in ("test_free_from_5000", "test_all_off"):
+            self.assertIn(name, self.tree("test_shop_more.py"))
 
     def test_M6_two_files_of_one_name_and_missing_values_start_no_agent(self):
         self.assertIn("same name", self.start("", files=["a/x.py", "b/x.py"])["reason"])

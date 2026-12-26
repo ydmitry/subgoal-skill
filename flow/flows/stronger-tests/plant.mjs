@@ -3,7 +3,11 @@
 //   time RUN                        runs the suite in a copy with no bug in it, and remembers how long it takes
 //   save ID FILE OLD NEW RUN TEST   remembers a bug, beside the run; exit 2 unless OLD stands exactly once in FILE
 //   missed ID                       exit 0 when the whole suite passes with the bug in: the tests miss it; 1 when they catch it
-//   caught ID                       exit 0 when TEST passes on the code as it is, fails with the bug in, and lost none of its lines
+//   caught ID                       exit 0 when TEST passes on the code as it is, fails with the bug in, and lost none of its lines,
+//                                   or when the bug is set down as a suspect and TEST is as it was: then there is no test to write
+//   suspect ID WHY                  the code as it is looks wrong at that place, so no test may ask for it: remembers why
+//   right ID                        it is right after all, so a test may ask for it
+//   suspected ID                    prints that reason; exit 1 when there is none
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -40,8 +44,13 @@ if (verb === 'save') {
   if (!old || old === now || text.split(old).length !== 2) quit(2, `"old" has to stand exactly once in ${file}, and "new" has to differ`)
   fs.writeFileSync(kept, JSON.stringify({ file, old, now, run, test })); quit(0)
 }
-if (!['missed', 'caught'].includes(verb)) quit(2, 'usage: plant.mjs time|save|missed|caught ...')
-const { file, old, now, run, test } = JSON.parse(fs.readFileSync(kept, 'utf8')), limit = +fs.readFileSync(timed, 'utf8')
+if (!['missed', 'caught', 'suspect', 'suspected', 'right'].includes(verb)) quit(2, 'usage: plant.mjs time|save|missed|caught|suspect|right|suspected ...')
+const planted = JSON.parse(fs.readFileSync(kept, 'utf8')), { file, old, now, run, test, suspect } = planted
+const keep = suspect => fs.writeFileSync(kept, JSON.stringify({ ...planted, suspect }))
+if (verb === 'suspect') { const why = rest.join(' ').trim(); if (!why) quit(2, 'say why'); keep(why); quit(0, 'set down: write no test for it') }
+if (verb === 'right') { keep(undefined); quit(0, 'no suspect any more: write the test') }
+if (verb === 'suspected') quit(suspect ? 0 : 1, suspect)
+const limit = +fs.readFileSync(timed, 'utf8')
 const withBug = async (...of) => {
   const good = fs.readFileSync(file, 'utf8')
   if (good.split(old).length !== 2) quit(2, `the code of ${id} is not in ${file} any more`)
@@ -51,8 +60,15 @@ const withBug = async (...of) => {
   }, run, of, limit)
 }
 if (verb === 'missed') { const r = await withBug(); quit(r.ok ? 0 : 1, r.text) }
+const git = (...a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+const from = fs.existsSync('../base') ? fs.readFileSync('../base', 'utf8').trim() : 'HEAD'      // the commit that this agent's files came from
+let was = ''; try { was = git('show', `${from}:./${test}`) } catch {}
+if (suspect) {
+  let same = !was && !fs.existsSync(test); if (was) try { git('diff', '--quiet', from, '--', test); same = true } catch {}
+  if (same) quit(0, `a suspect, so no test: ${suspect}`)
+  quit(1, `${id} is set down as a suspect, so ${test} has to be as it was before your work${was ? '' : ' (not there)'}. Take your test out; or, when today's result is right after all, run: node "$FLOW_DIR/plant.mjs" right ${id}`)
+}
 if (!fs.existsSync(test)) quit(1, `there is no file ${test} yet`)
-let was = ''; try { was = execFileSync('git', ['show', `HEAD:./${test}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } catch {}      // a new file
 const lines = new Set(fs.readFileSync(test, 'utf8').split('\n').map(l => l.trim())), lost = was.split('\n').map(l => l.trim()).filter(l => l && !lines.has(l) && !/\b(import|require|include|use|using)\b/.test(l))
 if (lost.length) quit(1, `these lines were in ${test} before and have to stay:\n${lost.slice(0, 10).join('\n')}`)
 const good = await tests('.', run, [test], limit)
