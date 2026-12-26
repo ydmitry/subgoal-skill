@@ -58,6 +58,15 @@ class ClaudeCodeTest(unittest.TestCase):
         for unsafe in ("dangerously-skip-permissions", "bypassPermissions"):     # safety regression
             self.assertNotIn(unsafe, " ".join(argv) + provider.describe())
 
+    def test_C1e_an_event_is_one_line_whatever_characters_it_holds(self):
+        for char in "\u2028\u2029\x85":                                     # Python's splitlines() cuts at these, JSON leaves them as they are
+            reply = f"one{char}two"
+            call, back = tool_calls(("Bash", {"command": f"echo {reply}"}))
+            stream = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in (call, back, RESULT | {"result": reply}))
+            got = parse(0, stream, "")
+            self.assertEqual((got.text, got.cost_usd), (reply, RESULT["total_cost_usd"]), ascii(char))
+            self.assertEqual(got.trace, "Bash echo one two", ascii(char))
+
     def test_C1d_a_session_is_continued_only_when_asked(self):
         seen = []
 
