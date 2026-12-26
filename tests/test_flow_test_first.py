@@ -123,6 +123,51 @@ class TestFirst(test_flow.FlowCase):
         self.is_(("done", 5), "status", "agents")                                   # so the fix has work again
         self.assertIn("a * b + 1", self.tree("calc.py"))
 
+    def test_Eb_the_fix_is_done_only_when_the_whole_suite_passes(self):
+        self.start("""
+            if first: write('test_bug.py', ADDS)
+            else: write('calc.py', FIXED if 'test_mul' in P else FIXED.replace('a * b', '0'))""")
+        self.flow("resume", self.out["run"], "--answer", "yes")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["reason"]), (True, "goal_met"), self.out)
+        self.assertEqual(len(self.calls()), 3)                                      # the second step was told which test the first one broke
+        for call in self.calls():
+            self.assertIn("Bash", call["argv"])                                     # any command, such as the suite
+
+    def test_Ec_another_provider_from_the_flags_file(self):
+        fake = self.top / "bin" / "opencode"
+        self.claude("")
+        fake.write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo 1.3.0 && exit\necho reached the other provider >&2; exit 1\n")
+        fake.chmod(0o755)
+        flags = self.top / "config/subgoal/flags"
+        flags.parent.mkdir(parents=True)
+        flags.write_text("--provider opencode\n")
+        self.flow("run", "test-first", "--dir", self.repo, "--args", json.dumps(ARGS))
+        self.assertNotIn("--allow", self.out["reason"])
+        self.assertIn("reached the other provider", self.out["reason"])
+
+    def test_Ed_feedback_on_the_test_after_a_fix_that_broke_the_suite(self):
+        self.start("""
+            ones = "    def test_ones(self): self.assertEqual(calc.add(1, 1), 2)\\n"
+            if fix: write('calc.py', FIXED if 'one' in Path('test_bug.py').read_text() else FIXED.replace('a * b', '0'))
+            else: write('test_bug.py', ADDS + ones * ('one and one' in P))""")
+        self.flow("resume", self.out["run"], "--answer", "yes")
+        self.assertFalse(self.out["value"]["ok"], self.out)
+        before = len(self.calls())
+        self.flow("feedback", self.out["run"], "test", "also one and one")
+        self.is_(("needs_human",), "status")
+        self.assertEqual(len(self.calls()), before + 1)                             # the half fix makes the new test pass, and that is no fault of it
+        self.flow("resume", self.out["run"], "--answer", "yes")
+        self.assertTrue(self.out["value"]["ok"], self.out)                          # and the suite is still repaired
+
+    def test_Ee_a_linked_folder_with_a_slash_is_no_file_of_the_agent(self):
+        (self.repo / "node_modules").mkdir()
+        (self.repo / "node_modules" / "lib").write_text("LIB")
+        self.commit(".gitignore", "node_modules/\n__pycache__\n")
+        self.claude(test_flow.textwrap.dedent(AGENTS) + "write('test_bug.py', ADDS)")
+        self.flow("run", "test-first", "--dir", self.repo, "--link", "node_modules/", "--args", json.dumps(ARGS))
+        self.is_(("needs_human",), "status")
+        self.assertNotIn("node_modules", self.out["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

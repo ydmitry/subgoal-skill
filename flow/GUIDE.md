@@ -69,7 +69,8 @@ Plain JavaScript in the format of Claude Code's workflow scripts. First `export 
 ## What to watch
 
 - **`check` is the finish line of one agent.** It must fail before the work: one that passes already ends the run at once, with `met: false` and `reason: 'check_already_passes'`. Skip such items first, with `check()` or a logbook.
-- **An agent with a `check` may run only that command,** plus what `allow` names. One without may run any.
+- **An agent with a `check` may run only that command,** plus what `allow` names. One without may run any. Give a fixer `allow: ['Bash', 'Read']`, which is any command too: one that cannot run the tests breaks them and does not see it.
+- **`protect` names what no command writes into.** A test run that leaves a log or a cache in a protected folder reads as a change of it, ignored by git or not.
 - **After the patches are applied, check the whole again:** each one passed alone.
 - **A script in the flow's folder** is `sh "$FLOW_DIR/check.sh" "$1"`, in `check()`, in `verify` and as an agent's `check`. That folder is a copy outside the agents' worktrees. Inside the script `$FLOW_DIR` is set too.
 - **A check that crashes is not work to do.** Let it exit 1 for "not done" and something else when it breaks, and stop on that, before paying for agents: `if (!r.ok && r.code !== 1) throw new Error(r.tail)`.
@@ -88,7 +89,7 @@ They ship with the skill, run by name in any repository, and are folders to copy
 FLOW run test-first --dir . --args '{"bug":"slugify(\"a  b\") gives a--b, it should give a-b","test":"tests/test_slug_spaces.py","run":"python3 -m pytest -q","protect":["tests"]}'
 ```
 
-`test-first` stops with the test and its failure in `reason`. **Show the user both:** the command only knows that the test fails, not that it fails for the right reason. Then `FLOW resume RUN --answer yes`, or `FLOW feedback RUN test "their words"`, which asks again. The test runner has to exit 1 when a test fails.
+`test-first` stops with the test and its failure in `reason`. **Show the user both:** the command only knows that the test fails, not that it fails for the right reason. Then `FLOW resume RUN --answer yes`, or `FLOW feedback RUN test "their words"`, which asks again. The fix is done when that test and the whole suite pass. The test runner has to exit 1 when a test fails.
 
 ## An example
 

@@ -1,7 +1,7 @@
 export const meta = { name: 'test-first', description: 'A test that fails because of the bug, your yes to it, then the fix that makes it pass' }
-// args: bug (in words), test (the new test's path), run (the test command; the path is put after it); optional: protect, allow
+// args: bug (in words), test (the new test's path), run (the test command; the path is put after it); optional: protect, allow (what the agents may run; default: any command)
 for (const k of ['bug', 'test', 'run']) if (!args?.[k]) throw new Error(`--args needs ${k}`)
-const { bug, test, run, protect = [], allow = [] } = args
+const { bug, test, run, protect = [], allow = ['Bash', 'Read'] } = args
 const word = s => /^[\w./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`      // one word of a shell command
 
 const before = await check(run)
@@ -14,7 +14,7 @@ if (!t.met) return { ok: false, stage: 'test', reason: t.reason, said: t.text }
 
 const text = await check('cat "$1"', { argv: [test] })
 const now = await check(`${run} "$1"`, { argv: [test] })
-const others = await check('{ git ls-files -o --exclude-standard; git diff --name-only --diff-filter=A HEAD; } | grep -vxF -- "$1" | grep -vE "__pycache__/|\\.pyc$"', { argv: [test] })
+const others = await check('{ git ls-files -o --exclude-standard | while IFS= read -r f; do [ -L "$f" ] || printf "%s\\n" "$f"; done; git diff --name-only --diff-filter=A HEAD; } | grep -vxF -- "$1" | grep -vE "__pycache__/|\\.pyc$"', { argv: [test] })
 const broken = /ImportError|ModuleNotFoundError|SyntaxError|NameError|ReferenceError|Cannot find module/.test(now.tail)
 const said = await ask([
   'Is this the right test for the bug? Answer yes, or send feedback on the item "test" with what to change.',
@@ -25,8 +25,8 @@ const said = await ask([
 if (!/^\s*y(es)?\b/i.test(said)) return { ok: false, stage: 'approval', said }
 
 phase('The fix')
-const f = now.ok ? { met: true, reason: 'passes already' }                       // feedback on the test after the fix: nothing left to do
-  : await subgoal(md('fix.md', { bug, test }), { label: 'fix', check: `${run} ${word(test)}`, protect: [test, ...protect], allow })
-if (f.met) await check('touch "$FLOW_DIR/fixed"')
+const f = now.ok && (await check(run)).ok ? { met: true, reason: 'passes already' }      // feedback on the test after the fix: nothing left to do
+  : await subgoal(md('fix.md', { bug, test, run }), { label: 'fix', check: `bash "$FLOW_DIR/green.sh" ${word(test)} ${word(run)}`, protect: [test, ...protect], allow })
+if (f.met || (await check(`${run} "$1"`, { argv: [test] })).ok) await check('touch "$FLOW_DIR/fixed"')
 const after = await check(run)
 return { ok: f.met && after.ok, stage: 'fix', reason: f.reason, suite: after.tail.slice(-1500) }
