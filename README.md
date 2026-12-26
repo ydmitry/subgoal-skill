@@ -151,6 +151,7 @@ or later; subgoal itself still needs only Python. [`flow/GUIDE.md`](flow/GUIDE.m
 
 Some are ready to run by name, and to copy ([the list](flow/GUIDE.md#ready-to-run)): [`fix-files`](flow/flows/fix-files) works through a list until a command passes on
 every file, and [`test-first`](flow/flows/test-first) turns a bug report into a failing test, waits for your yes, and then fixes the code.
+[`migrate-part`](flow/flows/migrate-part) rebuilds a part of a program in another language until it answers like the old one.
 
 ## Who says "done": a check, nobody, a judge, or a check and then a judge
 
