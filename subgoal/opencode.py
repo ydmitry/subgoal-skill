@@ -61,7 +61,7 @@ class OpenCode:
 def parse(exit_code, stdout, stderr, workdir=None):
     """Map opencode's JSON events, one per line, onto a Reply. Anything unusable raises ProviderError."""
     try:
-        events = [json.loads(line) for line in stdout.splitlines() if line.strip()]
+        events = [json.loads(line) for line in stdout.split("\n") if line.strip()]     # not splitlines(): it cuts at U+2028 and others too
     except ValueError:
         events = None
     if events is None or not all(isinstance(e, dict) for e in events):

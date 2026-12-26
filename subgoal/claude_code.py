@@ -62,7 +62,7 @@ def parse(exit_code, stdout, stderr, workdir=None):
     its tool calls (see trace()), or one JSON object (`--output-format json`, no trace). Unusable: ProviderError."""
     data, trace, events = _json(stdout), None, []
     if not isinstance(data, dict):
-        events = [e for e in map(_json, stdout.splitlines()) if isinstance(e, dict)]
+        events = [e for e in map(_json, stdout.split("\n")) if isinstance(e, dict)]     # not splitlines(): it cuts at U+2028 and others too
         results = [e for e in events if e.get("type") == "result"]
         data, trace = (results[-1], tool_trace(events, results[-1].get("permission_denials"), workdir)) if results else (None, None)
     if not isinstance(data, dict) or exit_code != 0 or data.get("is_error"):
