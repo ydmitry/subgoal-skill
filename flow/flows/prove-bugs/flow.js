@@ -1,7 +1,7 @@
 export const meta = { name: 'prove-bugs', description: 'Agents look for bugs, a failing test has to prove each one, you choose which to fix, and other agents fix those' }
 // args: look (places, in words), test (the path of a new test, with {id} in it), run (the test command; a path is put after it);
-// optional: most (bugs per place, default 3), protect, allow (what a fixer may run; default: any command, as for the other agents)
-const { look, test: where, run, most = 3, protect = [], allow = ['Bash', 'Read'] } = args ?? {}
+// optional: most (proved bugs per place, default 3), looks (at one place, default 3), protect, allow (what a fixer may run; default: any command, as for the other agents)
+const { look, test: where, run, most = 3, looks = 3, protect = [], allow = ['Bash', 'Read'] } = args ?? {}
 if (!look?.length || !where?.includes('{id}') || !run) throw new Error('--args needs look (a list), test (a path with {id} in it) and run')
 const BUGS = { type: 'object', required: ['bugs'], properties: { bugs: { type: 'array', items: { type: 'object', required: ['name', 'file', 'claim', 'fails_when'],
   properties: { name: { type: 'string' }, file: { type: 'string' }, claim: { type: 'string' }, fails_when: { type: 'string' } } } } } }
@@ -25,34 +25,40 @@ const bugs = await logbook('bugs')
 await bugs.verify('fix', ...FIXED)              // first: a fix whose patch nobody applied is no fix, and its bug is open again
 await bugs.verify('prove', ...PROVED)
 
-phase('Look')
-const old = await bugs.rows(), names = new Map(old.map(r => [r.id, r.file]))
-const known = old.map(r => `- ${r.id}, in ${r.file}: ${r.claim}`).join('\n') || '(none yet)'
-const found = await parallel(look.map(place => () =>
-  agent(md('look.md', { place, most, known, run }), { label: `look ${place}`, schema: BUGS, isolation: 'worktree' })))
-const fresh = []
-for (const { name, file, claim, fails_when } of found.flatMap(f => (f?.bugs ?? []).slice(0, most)).map(b => ({ ...b, file: b.file.replace(/^\/.*\/calls\/[^/]+\/wt\//, '') }))) {      // a whole path is one of the agent's own worktree
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 50)
-  let id = slug || 'bug_1'
-  const taken = async () => names.has(id) ? !slug || names.get(id) !== file : (await check('[ -e "$1" ]', { argv: [at({ id })] })).ok
-  for (let n = 2; await taken(); n++) id = `${slug || 'bug'}_${n}`               // the same name in another file is another bug, and a test of yours stays yours
-  if (names.has(id)) { log(`left out, ${file} has a ${id} already: ${claim}`); continue }
-  names.set(id, file); fresh.push({ id, file, claim, fails_when })
-}
-await bugs.add(fresh)
+const old = await bugs.rows(), names = new Map(old.map(r => [r.id, r.file])), tried = new Set()
+const known = old.map(r => `- ${r.id}, in ${r.file}: ${r.claim}`)
+const AGAIN = 'Somebody looked here before you and found the last ones of the list below. Look at what they do not touch: other functions, other kinds of input. A test named after one of them fails until that bug is fixed.\n\n'
+let places = look.map(place => ({ place, left: most }))
+for (let n = 1; n <= looks && places.length; n++) {             // a place is done when a look finds nothing new there, or enough are proved
+  phase(n === 1 ? 'Look' : `Look again, ${n} of ${looks}: ${places.length} of ${look.length} places`)
+  const found = await parallel(places.map(({ place, left }) => () =>
+    agent(md('look.md', { place, most: left, again: n === 1 ? '' : AGAIN, known: known.join('\n') || '(none yet)', run }), { label: `look ${place}${n === 1 ? '' : `, ${n}`}`, schema: BUGS, isolation: 'worktree' })))
+  const fresh = []
+  for (const [i, f] of found.entries()) for (const { name, file: path, claim, fails_when } of (f?.bugs ?? []).slice(0, places[i].left)) {
+    const file = path.replace(/^\/.*\/calls\/[^/]+\/wt\//, '')                  // a whole path is one of the agent's own worktree
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 50)
+    let id = slug || 'bug_1'
+    const taken = async () => names.has(id) ? !slug || names.get(id) !== file : (await check('[ -e "$1" ]', { argv: [at({ id })] })).ok
+    for (let k = 2; await taken(); k++) id = `${slug || 'bug'}_${k}`             // the same name in another file is another bug, and a test of yours stays yours
+    if (names.has(id)) { log(`left out, ${file} has a ${id} already: ${claim}`); continue }
+    names.set(id, file); known.push(`- ${id}, in ${file}: ${claim}`); fresh.push({ id, file, claim, fails_when, i })
+  }
+  await bugs.add(fresh.map(({ i, ...row }) => row))
 
-const tried = new Set()
-for (let pass = 1; pass <= 2; pass++) {
-  const open = await bugs.open('prove', 2)
-  if (!open.length) break
-  phase(`Prove, pass ${pass}: ${open.length} open`)
-  open.forEach(r => tried.add(r.id))
-  const done = await parallel(open.map(r => () => bugs.work('prove', r, md('prove.md', { ...r, test: at(r), run }), { isolation: 'worktree', add: false, allow })))
-  for (const [i, r] of done.entries())          // a patch that touches anything but its own test proves nothing
-    if (r?.patch && (await check('test "$(git -c core.quotepath=off apply --numstat "$1" | cut -f3)" = "$2"', { argv: [r.patch, at(open[i])] })).ok)
-      if (!(await apply(r.patch)).ok && (await back(open[i])).ok) await apply(r.patch)
-  await bugs.verify('prove', ...PROVED)
-  for (const r of await bugs.rows()) if (tried.has(r.id) && !proven(r)) await drop(r)                       // what proves nothing does not stay
+  for (let pass = 1; pass <= 2; pass++) {
+    const open = await bugs.open('prove', 2)
+    if (!open.length) break
+    phase(`Prove, pass ${pass}: ${open.length} open`)
+    open.forEach(r => tried.add(r.id))
+    const done = await parallel(open.map(r => () => bugs.work('prove', r, md('prove.md', { ...r, test: at(r), run }), { isolation: 'worktree', add: false, allow })))
+    for (const [i, r] of done.entries())          // a patch that touches anything but its own test proves nothing
+      if (r?.patch && (await check('test "$(git -c core.quotepath=off apply --numstat "$1" | cut -f3)" = "$2"', { argv: [r.patch, at(open[i])] })).ok)
+        if (!(await apply(r.patch)).ok && (await back(open[i])).ok) await apply(r.patch)
+    await bugs.verify('prove', ...PROVED)
+    for (const r of await bugs.rows()) if (tried.has(r.id) && !proven(r)) await drop(r)                     // what proves nothing does not stay
+  }
+  const good = new Set((await bugs.rows()).filter(proven).map(r => r.id)), mine = i => fresh.filter(b => b.i === i)
+  places = places.map((p, i) => ({ ...p, left: mine(i).length ? p.left - mine(i).filter(b => good.has(b.id)).length : 0 })).filter(p => p.left > 0)
 }
 await bugs.verify('fix', ...FIXED)              // after feedback a test may ask for more than the fix that is in
 

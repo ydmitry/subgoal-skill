@@ -57,13 +57,13 @@ class ProveBugs(test_flow.FlowCase):
 
     def test_P1_only_proved_bugs_are_asked_about_and_the_chosen_are_fixed(self):
         self.start()
-        self.is_(("needs_human", 4), "status", "agents")                            # one looks, three try to prove
+        self.is_(("needs_human", 5), "status", "agents")                            # one looks, three try to prove, one looks again
         self.assertIn("2 proved", self.out["reason"])
         self.assertIn("0 != 4", self.out["reason"])
         self.assertFalse([c for c in self.calls() if " add bugs " in c["prompt"]])  # a row with no claim cannot be judged
         self.assertNotIn("mul_is_wrong", self.out["reason"])
         self.answer("all")
-        self.is_(("done", 6), "status", "agents")
+        self.is_(("done", 7), "status", "agents")
         value = self.out["value"]
         self.assertEqual((value["ok"], value["fixed"], value["set_aside"]), (True, ["add_subtracts", "neg_keeps_sign"], []))
         self.assertEqual([(r["id"], r["why"]) for r in value["not_proved"]], [("mul_is_wrong", "2 * 3 is 6")])
@@ -84,10 +84,10 @@ class ProveBugs(test_flow.FlowCase):
     def test_P3_an_answer_that_names_nothing_known_is_asked_again(self):
         self.start()
         self.answer("all but neg_keeps_sign")
-        self.is_(("needs_human", 4), "status", "agents")
+        self.is_(("needs_human", 5), "status", "agents")
         self.assertIn("Not understood", self.out["reason"])
         self.answer("none")
-        self.is_(("done", 4), "status", "agents")
+        self.is_(("done", 5), "status", "agents")
         self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, []))
 
     def test_P4_a_proof_that_changes_the_code_or_passes_is_no_proof(self):
@@ -95,7 +95,7 @@ class ProveBugs(test_flow.FlowCase):
             if look: text = found("neg keeps sign", "mul is wrong")
             elif row == "neg_keeps_sign": write("calc.py", "broken"); write(f"test_{row}.py", HEAD + BUGS[row]); note("done", "it fails")
             else: write(f"test_{row}.py", HEAD + BUGS[row]); note("done", "it fails, I am sure")""")
-        self.is_(("done", 5), "status", "agents")                                   # two tries each, and nothing to ask
+        self.is_(("done", 6), "status", "agents")                                   # two looks, two tries each, and nothing to ask
         self.assertEqual([r["id"] for r in self.out["value"]["not_proved"]], ["neg_keeps_sign", "mul_is_wrong"])
         self.assertEqual(self.tree("calc.py"), CALC)
         self.assertIn("ended with exit 0", self.calls()[-1]["prompt"] + self.calls()[-2]["prompt"])       # the second try is told why
@@ -122,7 +122,7 @@ class ProveBugs(test_flow.FlowCase):
         self.start()
         self.claude(test_flow.textwrap.dedent(AGENTS) + "if 'use three' in P: write('test_add_subtracts.py', HEAD + BUGS['add_subtracts'].replace('2, 2), 4', '3, 3), 6'))\nelse: usual()\n")
         self.flow("feedback", self.out["run"], "prove add_subtracts", "use three")
-        self.is_(("needs_human", 5), "status", "agents")
+        self.is_(("needs_human", 7), "status", "agents")                            # the second look comes after the proof, so it is made again
         self.assertIn("calc.add(3, 3), 6", self.out["reason"])
         self.assertIn("neg_keeps_sign", self.out["reason"])
 
@@ -135,7 +135,8 @@ class ProveBugs(test_flow.FlowCase):
 
     def test_Pa_one_name_in_two_files_is_two_bugs_and_in_one_file_is_one(self):
         self.start("""
-            if look: text = "```json\\n" + json.dumps({"bugs": [{"name": n, "file": f, "claim": c, "fails_when": "2"} for n, f, c in
+            if look and "(none yet)" not in P: text = found()
+            elif look: text = "```json\\n" + json.dumps({"bugs": [{"name": n, "file": f, "claim": c, "fails_when": "2"} for n, f, c in
                 (("off by one", "calc.py", "first"), ("Off by one!", "a", "second"), ("off-by-one", "calc.py", "first again"), ("\u043e\u0448\u0438\u0431\u043a\u0430", "a", "third"), ("\u0431\u0430\u0433", "a", "fourth"))]}) + "\\n```"
             else: note("skip", "no")""", most=5)
         self.assertEqual(self.book("SELECT id, claim FROM bugs ORDER BY rowid"),
@@ -178,16 +179,16 @@ class ProveBugs(test_flow.FlowCase):
         more = "    def test_three(self): self.assertEqual(calc.add(3, 3), 6)\\n"
         self.claude(test_flow.textwrap.dedent(AGENTS) + f"if 'use three' in P: write('test_add_subtracts.py', HEAD + BUGS['add_subtracts'] + '{more}')\nelse: usual()\n")
         self.flow("feedback", self.out["run"], "prove add_subtracts", "use three")
-        self.is_(("done", 7), "status", "agents")                                   # the fix passes it: nothing to ask, nothing to fix
+        self.is_(("done", 9), "status", "agents")                                   # the second look again; the fix passes it: nothing to ask, nothing to fix
         self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["add_subtracts", "neg_keeps_sign"]), self.out)
         text = "    def test_text(self): self.assertEqual(calc.add(\"a\", 1), \"a1\")\\n"
         self.claude(test_flow.textwrap.dedent(AGENTS) + f"if 'also text' in P: write('test_add_subtracts.py', HEAD + BUGS['add_subtracts'] + '{text}')\n"
                     "elif fix: write('calc.py', Path('calc.py').read_text().replace('return a + b', 'return a + b if type(a) is type(b) else f\"{a}{b}\"'))\nelse: usual()\n")
         self.flow("feedback", self.out["run"], "prove add_subtracts", "also text")
-        self.is_(("needs_human", 8), "status", "agents")                            # the fix does not pass it: the bug is open again
+        self.is_(("needs_human", 11), "status", "agents")                            # the fix does not pass it: the bug is open again
         self.assertIn("1 proved", self.out["reason"])
         self.answer("all")
-        self.is_(("done", 9), "status", "agents")
+        self.is_(("done", 12), "status", "agents")
         self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["add_subtracts", "neg_keeps_sign"]), self.out)
 
     def test_Pf_a_path_with_a_space_and_one_with_a_dot(self):
@@ -314,6 +315,48 @@ class ProveBugs(test_flow.FlowCase):
         self.answer("all")
         self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["add_subtracts"]), self.out)
         self.assertEqual(self.book("SELECT file FROM bugs"), [("pkg/calc.py",)])
+
+    def looks(self):
+        return [c["prompt"] for c in self.calls() if "Look for bugs here" in c["prompt"]]
+
+    def test_Pq_a_place_is_looked_at_again_until_nothing_new_comes_up(self):
+        self.start("""
+            if look: text = found("add subtracts") if "(none yet)" in P else found("neg keeps sign") if "neg_keeps_sign" not in P else found()
+            else: usual()""")
+        first, second, third = self.looks()
+        self.assertIn("2 proved", self.out["reason"])
+        self.assertNotIn("looked here before", first)
+        self.assertIn("looked here before", second)
+        self.assertIn("- add_subtracts, in calc.py: add subtracts!", second)
+        self.assertIn("- neg_keeps_sign, in calc.py", third)
+        self.answer("all")
+        self.is_(("done", 7), "status", "agents")                                   # three look, two prove, two fix
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["fixed"]), (True, ["add_subtracts", "neg_keeps_sign"]), self.out)
+
+    def test_Pr_it_stops_looking_when_enough_are_proved_and_a_claim_that_falls_does_not_count(self):
+        act = """
+            if look: text = found("add subtracts", "mul is wrong") if "(none yet)" in P else found("neg keeps sign", "one too many")
+            else: usual()"""
+        self.start(act, most=2)
+        self.assertEqual(len(self.looks()), 2)                                      # one of the two fell, so one more is wanted
+        self.assertIn("Report at most 1,", self.looks()[1])
+        self.assertEqual(self.book("SELECT id FROM bugs ORDER BY rowid"), [("add_subtracts",), ("mul_is_wrong",), ("neg_keeps_sign",)])
+        self.assertIn("2 proved", self.out["reason"])
+
+    def test_Ps_three_looks_at_most_or_as_many_as_asked_for(self):
+        act = """
+            if look: text = found(f"claim {P.count('- claim')}")
+            else: note("skip", "no")"""
+        self.start(act)
+        self.assertEqual(len(self.looks()), 3)
+        self.start(act, looks=1)
+        self.assertEqual(len(self.looks()), 4)
+
+    def test_Pt_only_the_place_that_had_something_is_looked_at_again(self):
+        self.start("""
+            if look: text = found("add subtracts") if "here: add" in P and "(none yet)" in P else found()
+            else: usual()""", look=["add in calc.py", "mul in calc.py"])
+        self.assertEqual(sorted(p.split("\n")[0] for p in self.looks()), ["Look for bugs here: add in calc.py"] * 2 + ["Look for bugs here: mul in calc.py"])
 
     def test_P8_missing_values_start_no_agent(self):
         self.assertIn("{id}", self.start(test="test.py")["reason"])
