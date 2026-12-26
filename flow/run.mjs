@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { Call, addTree, applyOnce, diff, isIn, processes, settle } from './calls.mjs'
+import { Call, addTree, applyOnce, diff, isIn, processes, settle, unlock } from './calls.mjs'
 import { Stop, append, journal, parallel, pipeline, read, root } from './journal.mjs'
 import { logbook } from './logbook.mjs'
 
@@ -52,6 +52,13 @@ export async function execute(dir, conf, src, answer, last) {
     if ((Date.now() - t0) / 60_000 > conf.minutes) throw new Stop('stopped', `minutes (${conf.minutes}): resume to go on for as long again`)
   }
   const hooks = { say, live, charge, env }
+
+  // What a dead runtime left in the run's own worktree: agents without their subgoal, commands, and the lock of a killed git
+  async function tidy() {
+    const shared = (fs.existsSync(calls) ? fs.readdirSync(calls) : []).filter(d => !fs.existsSync(path.join(calls, d, 'wt'))).map(d => new Call(path.join(calls, d), conf.tree))
+    const all = processes(); for (const call of shared) if (!call.working(all)) call.reap(all)
+    await unlock(conf.tree, shared, fs.readdirSync(dir).filter(f => f.startsWith('command-')).map(f => +f.slice(8)), say)
+  }
 
   // ---- an agent call: a new folder, or the one that a dead runtime left without writing the result down (no `used` in it)
   function place(id, isolated) {
@@ -131,9 +138,10 @@ export async function execute(dir, conf, src, answer, last) {
   const shell = (cmd, argv = [], minutes = 10) => new Promise(done => {         // argv arrives as "$1", "$2": a value an agent wrote is never shell text
     const child = spawn('bash', ['-c', here(cmd), 'check', ...argv], { cwd: conf.tree, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } })
     child.group = true; live.add(child)
+    const mark = path.join(dir, `command-${child.pid}`); fs.writeFileSync(mark, '')         // it outlives a runtime that dies: tidy() looks for it
     let out = '', late = false; child.stdout.on('data', d => { out += d }); child.stderr.on('data', d => { out += d })
     const timer = setTimeout(() => { late = true; try { process.kill(-child.pid, 'SIGKILL') } catch {} }, minutes * 60_000)
-    child.on('close', code => { clearTimeout(timer); live.delete(child); code = late ? 124 : code ?? 127
+    child.on('close', code => { clearTimeout(timer); live.delete(child); fs.rmSync(mark, { force: true }); code = late ? 124 : code ?? 127
       say(`exit ${code}: ${cmd.trim().split('\n')[0]} ${argv.join(' ')}`.trim()); done({ ok: code === 0, code, tail: out.slice(-4000) }) })
   })
   const check = (cmd, { argv = [], minutes } = {}) => step('check', [cmd, argv], () => command(cmd, argv.map(String), minutes), { same: (a, b) => a.code === b.code })
@@ -158,6 +166,7 @@ export async function execute(dir, conf, src, answer, last) {
 
   let end, step
   try {
+    await tidy()
     await takeFeedback()
     step = journal(file, spent, unseen, reached)
     const book = name => logbook(name, beside(`${name}.logbook.md`), { books, step, command, work: start('subgoal'), tool, say })
