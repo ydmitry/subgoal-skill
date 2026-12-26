@@ -65,7 +65,7 @@ def parse_args(argv=None):
         p.error(str(error))
     if min(args.max_iterations, args.max_minutes, args.max_tokens or 1) <= 0:
         p.error("limits must be above 0: every run is bounded, and there is no 'unlimited'")
-    if args.allow and args.provider != "claude-code":
+    if set(args.allow) - {"Bash", "Read"} and args.provider != "claude-code":      # those two mean any command: true there already
         p.error("--allow takes Claude Code rules; the opencode worker may already run any command in DIR")
     return args
 
