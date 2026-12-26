@@ -64,7 +64,7 @@ const [verb, target, ...rest] = process.argv.slice(2)
 if (verb === 'run' && target) {
   const o = options(rest, ['dir', 'args', 'model', 'provider', 'link', 'max-agents', 'minutes', 'concurrency']); let args
   try { args = o.args && JSON.parse(o.args) } catch (e) { quit(`--args: ${e.message}`) }
-  const repo = git(o.dir ?? '.', 'rev-parse', '--show-toplevel').trim(), start = git(repo, 'rev-parse', 'HEAD').trim(), link = o.link?.split(',') ?? []
+  const repo = git(o.dir ?? '.', 'rev-parse', '--show-toplevel').trim(), start = git(repo, 'rev-parse', 'HEAD').trim(), link = o.link?.split(',').map(l => l.replace(/\/+$/, '')) ?? []
   const flow = find(target, repo), name = path.basename(target, '.js'), stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13)
   const dir = path.join(HOME, 'runs', `f-${stamp}-${randomBytes(2).toString('hex')}`), tree = path.join(dir, 'wt')
   fs.mkdirSync(dir, { recursive: true }); take(flow, dir)
