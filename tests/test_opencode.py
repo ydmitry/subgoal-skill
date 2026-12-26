@@ -102,6 +102,13 @@ class OpenCodeTest(unittest.TestCase):
         self.assertEqual(second["argv"], ["run", "--format", "json", "--session", "ses_x", "--dir", str(self.dir)])
         self.assertEqual(OpenCode.CONTINUE.format("ses_x"), "opencode --session ses_x")
 
+    def test_O1d_an_event_is_one_line_whatever_characters_it_holds(self):
+        for char in "\u2028\u2029\x85":                                     # Python's splitlines() cuts at these, JSON leaves them as they are
+            reply = f"one{char}two"
+            stream = step("REPLY").replace("REPLY", reply)
+            got = parse(0, stream, "")
+            self.assertEqual((got.text, got.tokens), (reply, 110), ascii(char))
+
     def test_O1b_judge_argv_and_rules(self):
         provider = OpenCode(allow=["Edit", "Bash(rm -rf *)"], executable=self.fake([{"stdout": JUDGE}]),
                             edit=False)
