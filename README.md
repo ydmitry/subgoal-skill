@@ -336,7 +336,7 @@ The worker's own "I'm done" is printed in the report, but never trusted.
 How the worker edits unattended without `--dangerously-skip-permissions`: with the `claude-code`
 provider it runs in Claude Code's `acceptEdits` mode with permission prompts disabled, so it can
 edit files in the folder, run simple file commands there (`mkdir`, `mv`, `cp` and the like),
-and run the check command you pass and your `--allow` rules (with no check, any shell command, and it may read any file, such as its own screenshots).
+and run the check command you pass and your `--allow` rules (with no check, any shell command unless you add `--only-allow`, and it may read any file, such as its own screenshots).
 Anything else is denied rather than asked, so a run cannot hang waiting for an answer. Background tasks are off too
 (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`): a command that outlives Claude Code's 2-minute Bash timeout fails, instead of
 holding the session open until a notification turn replaces the worker's reply. The
@@ -400,7 +400,7 @@ the report at the end. The safety section applies unchanged.
 
 | `--provider` | Runs | Notes |
 |---|---|---|
-| `claude-code` (default) | `claude -p`, a new session per call | The worker edits files, runs simple file commands, the check you pass and your `--allow` rules, or, with no check, any shell command and any file read. The judge has no edit tools or MCP servers and may run any shell command. |
+| `claude-code` (default) | `claude -p`, a new session per call | The worker edits files, runs simple file commands, the check you pass and your `--allow` rules, or, with no check and no `--only-allow`, any shell command and any file read. The judge has no edit tools or MCP servers and may run any shell command. |
 | `opencode` | `opencode run` (opencode 1.x), a new session per call | The worker may run any shell command in the folder. The judge has no edit tools, may run any shell command, and loads no plugins. `--allow` is refused. |
 | `opencode2` | `opencode run --standalone` (opencode 2), a new session and a private server per call | The worker's shell commands may not name an absolute path, `..` or `~`. The judge has no edit tools, may run shell commands under the same rule, and ignores the folder's own opencode config. `--allow` is refused. Token counts can miss the last step. |
 

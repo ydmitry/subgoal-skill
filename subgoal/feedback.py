@@ -7,7 +7,7 @@ from pathlib import Path
 from .loop import fingerprint, records_home, safe_workdir
 
 KEEP = 2_000    # characters of the last review and of the last words that go on
-OPTIONS = ("check", "judge", "protect", "allow", "model", "judge_model", "provider", "judge_provider", "same_session",
+OPTIONS = ("check", "judge", "protect", "allow", "only_allow", "model", "judge_model", "provider", "judge_provider", "same_session",
            "max_iterations", "max_minutes", "max_tokens")       # what a run saves and a follow-up starts from
 BLOCK = """\
 FEEDBACK FROM THE USER, who read the result of the work above
