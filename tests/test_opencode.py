@@ -247,6 +247,7 @@ class OpenCodeTest(unittest.TestCase):
         self.assertIn(f"provider: {OpenCode(model='mock/scripted', records=records_home(self.dir.resolve())).describe()}\n", out)
         self.assertIn(f"judge: {OpenCode(model='mock/scripted', edit=False, records=records_home(self.dir.resolve())).describe()}\n", out)
         self.assertEqual(cli(*here, "--check", "true", "--allow", "Edit")[0], 2)    # Claude Code rules
+        self.assertEqual(cli(*here, "--only-allow", "--dry-run")[0], 2)             # it could not be kept
         self.assertEqual(cli(*here, "--check", "true", "--allow", "Edit", "--provider", "claude-code",
                              "--dry-run")[0], 0)
         self.assertEqual(list(self.dir.iterdir()), [self.dir / "app.txt"])

@@ -61,7 +61,7 @@ Plain JavaScript in the format of Claude Code's workflow scripts. First `export 
 
 ## Options of an agent
 
-`check`, `judge: true`, `protect: ['tests']`, `allow: ['Bash(pytest:*)']`, `steps`, `minutes`, `tokens`, `model`, `judgeModel`, `plan: true` are subgoal's flags. Two more belong to the workflow:
+`check`, `judge: true`, `protect: ['tests']`, `allow: ['Bash(pytest:*)']`, `onlyAllow: true`, `steps`, `minutes`, `tokens`, `model`, `judgeModel`, `plan: true` are subgoal's flags. Two more belong to the workflow:
 
 - **`label`** names the item for `feedback`: give each item a short one of its own.
 - **`isolation: 'worktree'`** gives the agent a copy of the files. Agents that edit side by side need it; then `apply` each patch.
@@ -69,7 +69,7 @@ Plain JavaScript in the format of Claude Code's workflow scripts. First `export 
 ## What to watch
 
 - **`check` is the finish line of one agent.** It must fail before the work: one that passes already ends the run at once, with `met: false` and `reason: 'check_already_passes'`. Skip such items first, with `check()` or a logbook.
-- **An agent with a `check` may run only that command,** plus what `allow` names. One without may run any. Give a fixer `allow: ['Bash', 'Read']`, which is any command too: one that cannot run the tests breaks them and does not see it.
+- **An agent with a `check` may run only that command,** plus what `allow` names. One without may run any, whatever `allow` says; with `onlyAllow: true` it may run only what `allow` names. Give a fixer `allow: ['Bash', 'Read']`, which is any command too: one that cannot run the tests breaks them and does not see it.
 - **`protect` names what no command writes into.** A test run that leaves a log or a cache in a protected folder reads as a change of it, ignored by git or not.
 - **After the patches are applied, check the whole again:** each one passed alone.
 - **A script in the flow's folder** is `sh "$FLOW_DIR/check.sh" "$1"`, in `check()`, in `verify` and as an agent's `check`. That folder is a copy outside the agents' worktrees. Inside the script `$FLOW_DIR` is set too.
@@ -100,7 +100,7 @@ FLOW run test-first --dir . --args '{"bug":"slugify(\"a  b\") gives a--b, it sho
 FLOW run whole-fix --dir . --model claude-haiku-5-5 --args '{"issue":"round_to(\"week\") fails with a KeyError. The docs promise day, week, month and quarter.","run":"python3 -m pytest -q"}'
 ```
 
-**`whole-fix` asks nothing on the way.** Its patch holds the fix and a test for each gap it closed; `value.found` names those gaps and `value.refused` the claims the referee threw out. Read both with the diff: the referee is a model too. In the maintainer's evaluation on ten bugs it solved about 80% with Haiku, against 49% for one plain run, and took 16 minutes against 1.5. One plain run of Sonnet solved 93% for about the same money, so it is for work that has to stay on a small model. It was not tried with a stronger one.
+**`whole-fix` asks nothing on the way.** Its patch holds the fix and a test for each gap it closed; `value.found` names those gaps. `value.refused` holds the claims the referee threw out, and also **real gaps that nobody could close**: those end with "(demanded, but no fix was found)", and their test is not in the patch. `value.ok` says only that the tests pass. Read all of it with the diff: the referee is a model too. With `allow`, every agent may run the tests, simple file commands and what you name, no more; without it, any command. In the maintainer's evaluation on ten bugs it solved about 80% with Haiku, against 49% for one plain run, and took 16 minutes against 1.5. One plain run of Sonnet solved 93% for about the same money, so it is for work that has to stay on a small model. It was not tried with a stronger one.
 
 **For `migrate-part`, write `ask_old` and `ask_new` first and commit them:** two small scripts, protected with `protect`, that turn the same input into a call of the old code and of the new. They decide what counts as the same. Print an error as an answer, sort what has no order, write numbers the same way in both, leave out times and new ids; for a program with a database, put the data back first and print the changed rows too. A script that exits with anything but 0 gives no answer.
 

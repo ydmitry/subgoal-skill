@@ -26,9 +26,9 @@ class WholeFix(test_flow.FlowCase):
     def env(self):
         return super().env() | {"PYTHONDONTWRITEBYTECODE": "1"}
 
-    def start(self, act):
+    def start(self, act, **more):
         self.claude(test_flow.textwrap.dedent(AGENTS) + test_flow.textwrap.dedent(act))
-        self.flow("run", "whole-fix", "--dir", self.repo, "--args", json.dumps(ARGS))
+        self.flow("run", "whole-fix", "--dir", self.repo, "--args", json.dumps(ARGS | more))
         return self.out["value"]
 
     def test_W1_a_gap_proved_by_a_test_is_closed_and_the_hunt_goes_on(self):
@@ -68,6 +68,26 @@ class WholeFix(test_flow.FlowCase):
         self.assertEqual((value["ok"], value["found"], value["refused"]), (False, [], []), self.out)
         self.is_(("done", 2), "status", "agents")                                   # fix, repair: no hunt
         self.assertIn("AssertionError", value["suite"])
+
+    def test_W5_allow_holds_for_every_agent_and_each_may_run_the_tests(self):
+        act = """
+            if who == 'fix' and 'no longer all pass' not in P: write('kind.py', 'def kind(n):\\n    return None\\n')
+            if who == 'fix' and 'no longer all pass' in P: write('kind.py', HALF)
+            if who == 'hunt' and 'n == 10' in Path('kind.py').read_text(): write('test_b.py', "from kind import kind\\nassert kind(11) == 'big'\\n")
+            if who == 'referee': verdict(only_tests=True, demanded=True, by='from 10 on') if 'reply fitted' in P or 'Reply again' in P else None
+            if who == 'more': write('kind.py', WHOLE)
+        """
+        def rules():
+            return [c["argv"][c["argv"].index("--allowedTools") + 1:] for c in self.calls()]
+        self.assertEqual(self.start(act, allow=["Bash(ls:*)"])["found"], ["from 10 on"], self.out)
+        self.assertEqual(len(rules()), 8)                                           # fix, repair, hunt, referee and its second reply, more, two quiet hunts
+        for allowed in rules():
+            self.assertIn("Bash(ls:*)", allowed)
+            self.assertTrue(any("sh run.sh" in rule for rule in allowed), allowed)
+            self.assertNotIn("Bash", allowed)                                       # that rule alone is any command
+        (self.top / "calls").unlink()
+        self.start(act)
+        self.assertTrue(all({"Bash", "Read"} <= set(allowed) for allowed in rules()), rules())
 
 
 del test_flow.FlowCase                                                              # its own tests run in test_flow.py
