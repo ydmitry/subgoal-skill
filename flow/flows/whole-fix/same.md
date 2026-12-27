@@ -1,0 +1,1 @@
+Name the rule behind the report in one sentence. Then list every place, kind of value and option the rule holds for: sibling functions and types, the other branches of the same condition, the other directions or positions, combinations of two options, every example and every sentence of the report, and what the documentation in this repository promises about it. Try each one.
