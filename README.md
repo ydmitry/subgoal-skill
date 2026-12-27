@@ -151,6 +151,7 @@ or later; subgoal itself still needs only Python. [`flow/GUIDE.md`](flow/GUIDE.m
 
 Some are ready to run by name, and to copy ([the list](flow/GUIDE.md#ready-to-run)): [`fix-files`](flow/flows/fix-files) works through a list until a command passes on
 every file, and [`test-first`](flow/flows/test-first) turns a bug report into a failing test, waits for your yes, and then fixes the code.
+[`whole-fix`](flow/flows/whole-fix) fixes a bug with a small model, and fresh agents look for what the fix misses and prove it with a failing test.
 [`migrate-part`](flow/flows/migrate-part) rebuilds a part of a program in another language until it answers like the old one.
 [`audit-many`](flow/flows/audit-many) looks for the same kind of problem in many separate things, and a command has to confirm each finding.
 
@@ -185,7 +186,7 @@ your task shows only when you try both.
 
 | Bug fixes in public projects | What I saw |
 |---|---|
-| ten that Haiku did not always solve | one Haiku run solved 49% ($0.02 a run), the best workflow I built on Haiku (not in this repo) about 80% ($0.18), one Sonnet run 93% ($0.21) |
+| ten that Haiku did not always solve | one Haiku run solved 49% ($0.02 a run), the workflow [`whole-fix`](flow/flows/whole-fix) on Haiku about 80% ($0.18), one Sonnet run 93% ($0.21) |
 | three harder ones | one Sonnet run solved 1 of 12, one Opus run 12 of 18 ($0.55 a run) |
 | the 13 described below, in an earlier test | no real difference: Sonnet passed 20 of 26 runs, Haiku 19 |
 
