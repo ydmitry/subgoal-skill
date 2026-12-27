@@ -13,7 +13,7 @@ export const compile = src =>           // `export const meta` first, then a bod
   new AsyncFunction(...NAMES, `{${src.replace(/^\s*export\s+const\s+meta\s*=/m, 'const meta =')}\n}`)
 // The options of subgoal() and agent(), and the flags of `python3 -m subgoal` they are
 const FLAGS = { check: '--check', steps: '--max-iterations', minutes: '--max-minutes', tokens: '--max-tokens', model: '--model', provider: '--provider',
-  judgeModel: '--judge-model', judgeProvider: '--judge-provider', judge: '--judge', plan: '--plan', protect: '--protect', allow: '--allow' }
+  judgeModel: '--judge-model', judgeProvider: '--judge-provider', judge: '--judge', plan: '--plan', protect: '--protect', allow: '--allow', onlyAllow: '--only-allow' }
 
 function fits(schema, v, at = 'reply') {        // the part of JSON Schema that scripts use; returns the first problem
   const type = Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v
@@ -92,7 +92,7 @@ export async function execute(dir, conf, src, answer, last) {
     const ask = goal + (o.schema ? `\n\nEnd your reply with one \`\`\`json block that fits this JSON Schema:\n${JSON.stringify(o.schema)}` : '')
     fs.writeFileSync(call.file('goal.md'), ask)
     const all = { ...conf.defaults, ...o }, argv = ['--goal-file', call.file('goal.md')]
-    if ((all.provider ?? 'claude-code') !== 'claude-code') delete all.allow     // the other tools may run any command already
+    if ((all.provider ?? 'claude-code') !== 'claude-code') { delete all.allow; delete all.onlyAllow }     // the other tools may run any command already
     for (const [k, flag] of Object.entries(FLAGS)) for (const v of [all[k]].flat()) if (v !== undefined && v !== null && v !== false)
       argv.push(v === true ? flag : `${flag}=${k === 'check' ? here(v) : v}`)
     say(`${label(goal, o)}: started`)
