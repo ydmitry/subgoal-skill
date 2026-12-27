@@ -87,6 +87,7 @@ They ship with the skill, run by name in any repository, and are folders to copy
 | `test-first` | one agent writes a test that fails because of the bug, the user says yes to it, another fixes the code | `bug`, in words; `test`, the path of the new test; `run`, the test command, to which that path is added. Optional: `protect` (paths the fixer may not change), `allow` |
 | `prove-bugs` | agents look for bugs, others prove each one with a failing test, the user chooses, others fix. A fix goes in only when the whole suite passes with it. A place where something turned up is looked at again, until nothing new does. A logbook keeps what was found, proved and set aside, so a later run looks further | `look`, a list of places in words; `test`, the path of a new test with `{id}` in it; `run`, as above. Optional: `most` (proved bugs per place, 3), `looks` (at one place at most, 3), `protect`, `allow` |
 | `migrate-part` | rebuilds one part of a program in another language or stack. An agent lists what the old code does as cases, a script records its answers, the user says yes to them, and another agent builds until the new code answers the same. In the end it is tried without the old code, and with about a quarter of the cases that the builder never saw. All of them stay in the repository with their answers, as a test | `part`, in words; `old`, a list of its files; `ask_old` and `ask_new`, commands that read an input on stdin and print the answer; `into`, the folder of the new code; `stack`, in words. Optional: `build` (runs before `ask_new`), `least` (cases, 40), `cases` (their file), `protect`, `allow` |
+| `audit-many` | looks for the same kind of problem in many separate things, one agent each. A command has to confirm every finding, a thing where something turned up is looked at a second time, and a skeptic tries to refute what is left | `items`, a list of names; `what`, in words: what to look for, what does not count, and how a finding is written down; `place`, `found` and `confirm`, each with `{id}` in it: the thing, the JSON list of its findings, and the command that exits 0 when each of them is confirmed. Optional: `looks` (at one thing at most, 2), `protect`, `allow` |
 
 ```bash
 FLOW run test-first --dir . --args '{"bug":"slugify(\"a  b\") gives a--b, it should give a-b","test":"tests/test_slug_spaces.py","run":"python3 -m pytest -q","protect":["tests"]}'
@@ -101,6 +102,25 @@ FLOW run migrate-part --dir . --args '{"part":"the argument parser","old":["old/
 ```
 
 It stops with the first cases and the path of the whole list. **Have the user look for what is missing:** nothing later finds a rule that no case shows. When cases that were held back fail, `value.result` names them; `FLOW feedback RUN rebuild "their words"` goes on from there.
+
+**For `audit-many`, write `confirm` first and commit it.** Let each finding carry a command that exits 0 only while the problem is there, and let `confirm` run them. It must fail when the file is missing or no JSON list, and pass on an empty list:
+
+```python
+# confirm.py NAME
+import json, subprocess, sys
+findings = json.load(open(f"found/{sys.argv[1]}.json"))
+sys.exit(any(subprocess.run(["bash", "-c", f["repro"]], timeout=60).returncode for f in findings))
+```
+
+```bash
+FLOW run audit-many --dir . --max-agents 100 --args '{"items":["login","search"],"place":"docs/{id}.md","found":"found/{id}.json","confirm":"python3 confirm.py {id}","protect":["docs","confirm.py"],"what":"Commands and options in the page that the program does not have. Not style. A finding is {\"claim\": in words, \"repro\": a shell command that exits 0 only while the page is wrong}."}'
+```
+
+- **It runs commands that a model wrote.** Let `confirm` run them in a container when they could do harm, and give `allow` only what the agents need.
+- **A command that passes everywhere proves nothing:** let `confirm` run it on an empty folder too, where it has to fail.
+- Up to three agents a thing: raise `--max-agents` (20) for more than six.
+- The findings are in the run's patch, with the skeptic's `because`. `value.refused` counts what it threw out. Try ten things first to see the price.
+- In the maintainer's evaluation, with Haiku, it found about twice what one plain run found. One plain run of a stronger model found more than that: try it first when the things fit into one session.
 
 ## An example
 
