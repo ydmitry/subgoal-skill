@@ -173,6 +173,7 @@ class CliTest(unittest.TestCase):
             return worker.argv[worker.argv.index("--allowedTools") + 1:], worker.argv
         self.assertEqual(worker_allows()[0], ["Bash", "Read"])                  # a judge decides: any command, and it may look at its screenshots
         self.assertEqual(worker_allows("--allow", "WebFetch")[0], ["Bash", "Read", "WebFetch"])
+        self.assertEqual(worker_allows("--allow", "Bash(ls)", "--only-allow")[0], ["Bash(ls)"])      # no check, and still not any command
         allowed, argv = worker_allows("--check", "make test", "--allow", "Bash(npm run lint)")
         self.assertEqual(allowed, ["Bash(make test)", "Bash(npm run lint)"])    # the check and --allow, no more
         self.assertNotIn("Bash", allowed)

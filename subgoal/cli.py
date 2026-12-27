@@ -32,8 +32,7 @@ def parse_args(argv=None):
     goal.add_argument("--goal-file", type=Path, metavar="PATH", help="a file that holds the goal")
     goal.add_argument("--feedback", metavar="TEXT", help="your remarks on an earlier run in DIR: a new run with its goal, flags and notes")
     p.add_argument("--run", metavar="ID", help="the run --feedback follows, a folder name in the records; default: the newest")
-    p.add_argument("--check", metavar="CMD", help="shell command run in DIR; 0 = met. Without it (and without --judge) "
-                   "one step runs and nothing verifies it")
+    p.add_argument("--check", metavar="CMD", help="shell command run in DIR; 0 = met. With neither it nor --judge, one step runs and nothing verifies it")
     p.add_argument("--judge", action="store_true", help="a judge (an agent with no edit tools that may run commands in DIR) "
                    "decides after each step, with --check only once it exits 0; its 'met' is an opinion")
     p.add_argument("--max-iterations", type=int, default=4, metavar="N", help="default 4")
@@ -41,6 +40,7 @@ def parse_args(argv=None):
     p.add_argument("--max-tokens", type=int, metavar="T", help="default: no limit")
     p.add_argument("--protect", action="append", default=[], metavar="PATH", help="a path in DIR that must not change (repeatable)")
     p.add_argument("--allow", action="append", default=[], metavar="RULE", help="an extra Claude Code permission rule (repeatable)")
+    p.add_argument("--only-allow", action="store_true", help="with no --check: the worker may run what --allow names, not any command")
     p.add_argument("--model", metavar="NAME", help="default: the tool's own default (opencode: provider/model)")
     p.add_argument("--judge-model", metavar="NAME", help="model for the judge and the planner; default: --model, on the same tool")
     p.add_argument("--provider", choices=PROVIDERS, default="claude-code", help="the worker's tool; default claude-code")
@@ -65,15 +65,15 @@ def parse_args(argv=None):
         p.error(str(error))
     if min(args.max_iterations, args.max_minutes, args.max_tokens or 1) <= 0:
         p.error("limits must be above 0: every run is bounded, and there is no 'unlimited'")
-    if set(args.allow) - {"Bash", "Read"} and args.provider != "claude-code":      # those two mean any command: true there already
-        p.error("--allow takes Claude Code rules; the opencode worker may already run any command in DIR")
+    if (args.only_allow or set(args.allow) - {"Bash", "Read"}) and args.provider != "claude-code":    # those two mean any command: true there already
+        p.error("--allow and --only-allow take Claude Code rules; the opencode worker may already run any command in DIR")
     return args
 
 
 def main(argv=None):
     signal.signal(signal.SIGTERM, signal.default_int_handler)      # kill or a supervisor's stop ends the run as Ctrl+C does
     args = parse_args(argv)
-    allow = [f"Bash({args.check})"] if args.check is not None else ["Bash", "Read"]     # no check: any command
+    allow = [f"Bash({args.check})"] if args.check is not None else ["Bash", "Read"] * (not args.only_allow)     # no check: any command
     records = records_home(args.dir)
     provider = PROVIDERS[args.provider](model=args.model, allow=allow + args.allow, records=records)
     tool = args.judge_provider or args.provider                     # the judge's and the planner's; a model name is one tool's

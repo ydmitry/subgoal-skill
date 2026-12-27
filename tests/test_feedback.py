@@ -91,6 +91,11 @@ class FeedbackTest(unittest.TestCase):
         self.assertIn(f"check {DONE}", out)                     # what came from the record is said before anything runs
         self.assertLess(out.index("Bash(ls)"), out.index("subgoal: DONE"))
 
+    def test_F3b_a_follow_up_is_as_limited_as_its_run(self):
+        self.go("--goal", "g", "--allow", "Bash(ls)", "--only-allow", steps=[say()])
+        self.assertEqual(self.go("--feedback", "more", steps=[say()])[0], 0)
+        self.assertEqual(self.built[0].argv[self.built[0].argv.index("--allowedTools") + 1:], ["Bash(ls)"])
+
     def test_F4_the_newest_run_with_a_step_is_taken_and_run_names_another(self):
         self.go("--goal", "FIRST", steps=[say()])
         self.go("--goal", "SECOND", steps=[say()])
