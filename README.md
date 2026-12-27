@@ -180,6 +180,17 @@ Which to use (my evaluations behind each choice are in the bullets below):
   `--judge-model claude-opus-5-5`: without one the judge is the worker's model, and on pages, after the page checks,
   a Sonnet judge made 7 of 20 correct against the Opus judge's 18 (see the `--judge` bullets below).
 
+**The worker's model can matter more than the loop. This is an observation from my tests, not a rule:** which one is better for
+your task shows only when you try both.
+
+| Bug fixes in public projects | What I saw |
+|---|---|
+| ten that Haiku did not always solve | one Haiku run solved 49% ($0.02 a run), the best workflow I built on Haiku (not in this repo) about 80% ($0.18), one Sonnet run 93% ($0.21) |
+| three harder ones | one Sonnet run solved 1 of 12, one Opus run 12 of 18 ($0.55 a run) |
+| the 13 described below, in an earlier test | no real difference: Sonnet passed 20 of 26 runs, Haiku 19 |
+
+These were small fixes, with few runs each, and the models may have seen the real fixes in training. `--model NAME` sets the worker's model.
+
 - **`--check CMD`** is a shell command the loop runs after every step. Exit 0 means met.
   Tests make the best checks. Use a check whenever a command can tell. This is the only mode that loops
   on something a model cannot talk its way past. The loop also runs it once before step 1: a check that

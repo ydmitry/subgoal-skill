@@ -31,7 +31,7 @@ description: Use for a task in a folder that needs more than a few tool calls an
 
 Pass the project folder as an absolute `--dir`, never `$HOME` or `/`. Show the user the dry run's provider command(s) and
 first prompt, and get a yes. Then run it without `--dry-run`, as a background command. Options: `--max-iterations N` (4),
-`--max-minutes M` (30), `--max-tokens T`, `--model NAME`, `--provider P` (`opencode` or `opencode2`: that tool and its models do the work), `--judge-model NAME` and `--judge-provider P` (judge and planner; default: the worker's), `--plan`, `--same-session` (on demand: later steps continue the worker's own chat with what the check or the judge said; in the maintainer's page evaluations a fresh session did as well and cost less, so it is off by default).
+`--max-minutes M` (30), `--max-tokens T`, `--model NAME`, `--provider P` (`opencode` or `opencode2`: that tool and its models do the work), `--judge-model NAME` and `--judge-provider P` (judge and planner; default: the worker's), `--plan`, `--same-session` (on demand: later steps continue the worker's own chat with what the check or the judge said; in the maintainer's page evaluations a fresh session did as well and cost less, so it is off by default). An observation, not a rule: on small bug fixes there, one run of a stronger `--model` sometimes beat a loop or a workflow on a small one, and sometimes did no better than the small one alone; which is better for a task shows only when both are tried.
 
 ## 3. Read the result
 
