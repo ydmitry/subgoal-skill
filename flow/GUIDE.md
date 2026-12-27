@@ -120,7 +120,7 @@ FLOW run audit-many --dir . --max-agents 100 --args '{"items":["login","search"]
 - **A command that passes everywhere proves nothing:** let `confirm` run it on an empty folder too, where it has to fail.
 - Up to three agents a thing: raise `--max-agents` (20) for more than six.
 - The findings are in the run's patch, with the skeptic's `because`. `value.refused` counts what it threw out. Try ten things first to see the price.
-- In the maintainer's evaluation, with Haiku, it found about twice what one plain run found. One plain run of a stronger model found more than that: try it first when the things fit into one session.
+- In the maintainer's evaluation, with Haiku, it found about twice what one plain run found. One plain run of a stronger model found more than that, for about three times the money. Which is better for your things shows only when you try both.
 
 ## An example
 
