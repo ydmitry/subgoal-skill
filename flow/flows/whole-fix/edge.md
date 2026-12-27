@@ -1,0 +1,1 @@
+Read each changed line and ask what now behaves differently that should not. Try the callers of the changed code, an error or an empty value in the middle, the same thing done twice or in another order, the smallest and the largest value, and state that is left behind when something fails.
