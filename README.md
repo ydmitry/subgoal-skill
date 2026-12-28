@@ -177,6 +177,24 @@ Which to use (my evaluations behind each choice are in the bullets below):
   python3 -m subgoal --dir DIR --goal-file GOAL.md --model claude-haiku-5-5 --judge --judge-model claude-opus-5-5 \
     --check "python3 ILLUSTRATE/scripts/gates.py page.html" --allow Bash --max-iterations 2
   ```
+- **Research on the web** (find every study on a question, the facts behind a report): `--judge` and the two web tools,
+  with no check. The judge looks facts up and lists what is missing or wrong, and the next fresh session works on that
+  list. In my tests, with Haiku as the worker and the judge, on three questions with a known answer:
+
+  | | runs | score: points for the known answers | a run |
+  |---|---|---|---|
+  | one plain call | 6 | 49 to 85%, mean 64% | $0.55 |
+  | one call whose prompt sets out five phases, from the scope to a last check for gaps | 5 | 54 to 100%, mean 81% | $1.28 |
+  | `--judge`, up to 4 steps | 5 | 95 to 100%, mean 99% | $0.88 |
+  | a workflow with a fresh agent for each phase, on two of the questions | 2 | 92 and 100%, mean 96% | $4.91 |
+
+  A small sample: one or two runs for each question, one model, and an extra study in a list cost no points. The judge
+  never said "met", not even at 100%, so every run ended `out_of_iterations` after its fourth step; read the files and
+  the judge's last list. The runs took 16 to 32 minutes, so raise the limit of 30:
+  ```
+  python3 -m subgoal --dir DIR --goal-file GOAL.md --model claude-haiku-5-5 --judge \
+    --allow WebSearch --allow WebFetch --max-minutes 60
+  ```
 - **Parts no command can tell, or how the work was done** (a goal that names a skill): `--judge`, with
   `--judge-model claude-opus-5-5`: without one the judge is the worker's model, and on pages, after the page checks,
   a Sonnet judge made 7 of 20 correct against the Opus judge's 18 (see the `--judge` bullets below).
