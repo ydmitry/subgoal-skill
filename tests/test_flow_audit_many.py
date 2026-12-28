@@ -61,6 +61,5 @@ class AuditMany(test_flow.FlowCase):
         self.assertEqual((value["ok"], value["findings"]), (True, {"it's 3": 1}), self.out)
 
 
-del test_flow.FlowCase                                                              # its own tests run in test_flow.py
 if __name__ == "__main__":
     unittest.main()
