@@ -90,6 +90,5 @@ class WholeFix(test_flow.FlowCase):
         self.assertTrue(all({"Bash", "Read"} <= set(allowed) for allowed in rules()), rules())
 
 
-del test_flow.FlowCase                                                              # its own tests run in test_flow.py
 if __name__ == "__main__":
     unittest.main()
