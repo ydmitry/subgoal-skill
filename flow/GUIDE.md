@@ -53,7 +53,7 @@ Plain JavaScript in the format of Claude Code's workflow scripts. First `export 
 | `await agent(prompt, options)` | the same with no finish line. Returns the agent's text, the object when `schema` is given, or `{ text, patch }` in a worktree |
 | `await check('command "$1"', { argv: [value] })` | runs a command; returns `{ ok, code, tail }`, `tail` being the last 4,000 characters. Values go into `argv`, never into the command text |
 | `await apply(r.patch)` | puts a worktree's patch into the run, whole or not at all; returns `{ ok, tail }`. An empty patch is fine |
-| `await parallel([() => ..., ...])`, `await pipeline(items, stage1, ...)` | side by side; one that fails gives null |
+| `await parallel([() => ..., ...])`, `await pipeline(items, stage1, ...)` | side by side; one that fails gives null. A resume tries that one again, and runs what came after it again only if it succeeds now |
 | `md('fix.md', values)` | a text from the folder; a missing value stops the run |
 | `await ask('question')` | stops the run with a question for the user; `resume --answer` goes on |
 | `await logbook('files')` | opens the logbook designed in `files.logbook.md` |
