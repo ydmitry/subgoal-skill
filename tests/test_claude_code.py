@@ -82,6 +82,22 @@ class ClaudeCodeTest(unittest.TestCase):
         self.assertEqual(seen[1][4:], seen[0][2:])                          # the same rights as every other call
         self.assertEqual(ClaudeCode.CONTINUE.format("abc-123"), "claude --resume abc-123")
 
+    def test_C1g_a_continued_chat_is_paid_once(self):
+        """claude reports what the whole chat has cost so far, every earlier call included; the loop adds up what each call cost."""
+        def costs(*calls):
+            provider, got = ClaudeCode(), []
+            for resume, session, total in calls:
+                result = RESULT | {claude_code.RESUME_ID_KEY: session, "total_cost_usd": total}
+                with mock.patch.object(claude_code, "run_process", lambda *a, **k: (0, json.dumps(result), "", False)):
+                    got.append(provider.run("p", Path("."), 60, resume=resume).cost_usd)
+            return [cost if cost is None else round(cost, 6) for cost in got]
+        self.assertEqual(costs((None, "a", 0.5), ("a", "a", 0.8), ("a", "a", 0.9)), [0.5, 0.3, 0.1])
+        self.assertEqual(costs((None, "a", 0.5), (None, "b", 0.6), ("a", "a", 0.8), ("b", "b", 0.7)), [0.5, 0.6, 0.3, 0.1])   # each chat its own
+        self.assertEqual(costs((None, "a", 0.5), ("a", "c", 0.8), ("c", "c", 0.9)), [0.5, 0.3, 0.1])    # a chat may go on under a new id
+        self.assertEqual(costs((None, None, 0.5), (None, None, 0.6)), [0.5, 0.6])                       # no id is no chat
+        self.assertEqual(costs((None, "a", 0.5), ("a", "a", 0.2), ("a", "a", 0.1)), [0.5, 0.2, 0.1])    # less than before: counted from zero
+        self.assertEqual(costs((None, "a", 0.5), ("a", "a", None), ("a", "a", 0.8)), [0.5, None, 0.3])  # not reported: unknown
+
     def test_C1c_no_background_tasks(self):
         """A command past its 120 s Bash timeout must fail, not be moved to the background: a background task holds the
         session open, and its notification starts one more turn whose reply replaces the worker's own (cycle c4, docs)."""

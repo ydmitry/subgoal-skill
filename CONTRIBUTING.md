@@ -73,7 +73,8 @@ A provider is a class that satisfies [`subgoal/provider.py`](subgoal/provider.py
 - `describe()` returns one line: the tool, model and permissions every call will use.
 - `run(prompt, workdir, timeout_s)` starts a **new** session in `workdir`, never resumes an
   old one, enforces the timeout, and returns a `Reply`. Anything unusable raises
-  `ProviderError`. A number the tool does not report is `None`, never 0.
+  `ProviderError`. A number the tool does not report is `None`, never 0. The tokens and the
+  cost are those of this call alone, also when `resume` continues a chat.
 - `Reply.trace` is optional: one short line per tool call the agent made, in order (the tool and
   its key argument, never what the call returned), or `None` when you do not report them.
   The loop writes it to the step's `NN/trace.md`, where the judge reads it when the goal names
