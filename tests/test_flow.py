@@ -170,6 +170,56 @@ class Calls(FlowCase):
         self.assertEqual(self.tree("a"), "LIB")
         self.assertEqual(self.git("apply", "--numstat", self.out["patch"]).split()[2:], ["a"])
 
+    def linked(self, files, links):
+        """A folder `deps` that git ignores, with these files, and links by name -> what each leads to"""
+        shutil.rmtree(self.repo / "deps", ignore_errors=True)
+        (self.repo / ".git/info/exclude").write_text("deps\nmore\n")
+        for name in ("src/pkg", "packages/ui", "more/lib"):
+            (self.repo / name).mkdir(parents=True, exist_ok=True)
+            (self.repo / name / "code").write_text("")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "code", "--allow-empty")
+        for name, text in files.items():
+            (self.repo / "deps" / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / "deps" / name).write_text(text)
+        for name, to in links.items():
+            (self.repo / "deps" / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / "deps" / name).symlink_to(to)
+
+    def test_W6c_a_linked_folder_that_leads_back_into_the_checkout_stops_it_before_any_agent(self):
+        """The commands in the worktrees would load the checkout's files. The .pth files are as setuptools, hatchling and pip's `-e` leave them."""
+        site = "lib/python3.13/site-packages"
+        finder = {f"{site}/__editable__.pkg-0.1.pth": "import __editable___pkg_0_1_finder; __editable___pkg_0_1_finder.install()",
+                  f"{site}/__editable___pkg_0_1_finder.py": f"import sys\nMAPPING: dict[str, str] = {{'pkg': '{self.repo}/src/pkg'}}\nNAMESPACES: dict[str, list[str]] = {{}}\n"}
+        exact = {f"{site}/_editable_impl_pkg.pth": "import _editable_impl_pkg",
+                 f"{site}/_editable_impl_pkg.py": f"from editables.redirector import RedirectingFinder as F\nF.install()\nF.map_module('pkg', '{self.repo}/src/pkg')"}
+        self.claude("")
+        for files, links, found in (
+                ({f"{site}/__editable__.pkg-0.1.pth": f"{self.repo}/src\n"}, {}, f"deps/{site}/__editable__.pkg-0.1.pth -> src"),
+                ({f"{site}/dev.pth": "# mine\n\n../../../../src\n"}, {}, f"deps/{site}/dev.pth -> src"),
+                ({f"{site}/all.pth": f"{self.repo}\n"}, {}, f"deps/{site}/all.pth -> ."),
+                (finder, {}, f"deps/{site}/__editable__.pkg-0.1.pth -> src/pkg"),
+                (exact, {}, f"deps/{site}/_editable_impl_pkg.pth -> src/pkg"),
+                ({}, {"@acme/ui": "../../packages/ui"}, "deps/@acme/ui -> packages/ui"),
+                ({}, {".pnpm/node_modules/@acme/ui": "../../../../packages/ui"}, "deps/.pnpm/node_modules/@acme/ui -> packages/ui")):
+            with self.subTest(found):
+                self.linked(files, links)
+                self.assertEqual(self.run_script("return (await agent('x')).length", None, "--link", "deps")["exit"], 2, self.out)
+                self.assertIn(f"  {found}\n", self.said)
+                self.assertFalse((self.top / "data").exists())                      # no run was made, and nobody paid
+        self.assertEqual(self.run_script("return 1", None, "--link", "deps", "--leads-back", "src")["exit"], 2)          # this one was not named
+        self.assertEqual(self.run_script("return 1", None, "--link", "deps,packages", "--leads-back", "src")["exit"], 2)  # git has it: it is never linked
+        self.run_script("return 1", None, "--link", "deps", "--leads-back", "src,packages")
+        self.is_(("done", 1), "status", "value")
+
+    def test_W6d_links_that_stay_in_the_linked_folders_or_leave_the_repository_are_fine(self):
+        site = "lib/python3.13/site-packages"
+        self.linked({"x/cli.js": "", f"{site}/out.pth": f"{self.top}\n/nowhere/at/all\n", f"{site}/distutils-precedence.pth": "import os; enabled = os.environ.get('X', '/') == '/'",
+                     "models/src.pth": f"{self.repo}/src\n"},                       # a model's weights end in .pth too
+                    {".bin/x": "../x/cli.js", "bin/python": sys.executable, "lib/more": self.repo / "more/lib", "gone": "../packages/none"})
+        self.run_script("return 1", None, "--link", "deps,more")
+        self.is_(("done", 1), "status", "value")
+
     def test_W7_limits_names_and_bad_input(self):
         self.claude("")
         self.run_script("for (;;) await agent('again')", None, "--max-agents", "2")
