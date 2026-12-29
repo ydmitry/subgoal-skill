@@ -78,7 +78,7 @@ class WholeFix(test_flow.FlowCase):
             if who == 'more': write('kind.py', WHOLE)
         """
         def rules():
-            return [c["argv"][c["argv"].index("--allowedTools") + 1:] for c in self.calls()]
+            return [c["argv"][c["argv"].index("--settings") + 2:] for c in self.calls()]
         self.assertEqual(self.start(act, allow=["Bash(ls:*)"])["found"], ["from 10 on"], self.out)
         self.assertEqual(len(rules()), 8)                                           # fix, repair, hunt, referee and its second reply, more, two quiet hunts
         for allowed in rules():

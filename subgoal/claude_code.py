@@ -28,6 +28,7 @@ class ClaudeCode:
         # acceptEdits, --add-dir   file edits and simple file commands, in the folder and in its records (kept outside it) only
         # dontAsk (edit=False)     deny everything the allow list does not name
         # --permission-prompts     nobody is there to answer a prompt, so it is denied
+        # --settings               the allow list, on top of the person's own; --allowedTools cuts a rule at a space after a )
         self.edit, self.argv = edit, [executable, "-p", "--output-format", "stream-json", "--verbose", *["--add-dir", str(records)] * bool(records),
                                       "--permission-mode", "acceptEdits" if edit else "dontAsk", "--permission-prompts", "none"]
         if not edit:
@@ -37,8 +38,8 @@ class ClaudeCode:
             allow = JUDGE_TOOLS                        # the caller's extra rules never widen it
         if model:
             self.argv += ["--model", model]
-        if allow:
-            self.argv += ["--allowedTools", *allow]    # takes several values, so it goes last
+        rules = [r for rule in allow for r in dict.fromkeys((rule, rule.replace("\\", "\\\\")))]     # claude reads \( in a rule as (: give both
+        self.argv += ["--settings", json.dumps({"permissions": {"allow": rules}}, ensure_ascii=False)]
 
     def describe(self):
         model = "" if "--model" in self.argv else ", your default model"
@@ -48,8 +49,7 @@ class ClaudeCode:
     def run(self, prompt, workdir, timeout_s, resume=None):
         os.environ.setdefault("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "1")   # a slow command fails; none holds the session
         try:
-            argv = self.argv[:2] + ["--resume", resume] * bool(resume) + self.argv[2:]     # right after -p; --allowedTools stays last
-            code, out, err, timed_out = run_process(argv, workdir, timeout_s, stdin=prompt)
+            code, out, err, timed_out = run_process([*self.argv, *["--resume", resume] * bool(resume)], workdir, timeout_s, stdin=prompt)
         except FileNotFoundError:
             raise ProviderError(f"{self.argv[0]} not found: is Claude Code on PATH?") from None
         if timed_out:
