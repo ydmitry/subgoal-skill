@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { addTree, git, settle } from './calls.mjs'
+import { addTree, endAll, git, settle } from './calls.mjs'
 import { sha } from './journal.mjs'
 import { leadsBack } from './links.mjs'
 import { record } from './logbook.mjs'
@@ -58,6 +58,7 @@ async function go(dir, text) {
   fs.rmSync(asked, { force: true })
   if (end.status === 'needs_human') fs.writeFileSync(asked, end.reason)
   if (end.status === 'done') { fs.writeFileSync(mark, settle(conf.tree, conf.link)); fs.rmSync(path.join(dir, 'followed.json'), { force: true }) }
+  for (const p of live) if (p.group) try { process.kill(-p.pid, 'SIGKILL') } catch {}        // a command of another branch: nobody is left to read its answer
   console.log(JSON.stringify(end)); process.exit(end.code)                     // agents of other branches go on; a resume takes what they did
 }
 
@@ -104,7 +105,8 @@ if (verb === 'run' && target) {
   const bad = [target, ...rest].filter(f => { try { compile(fs.readFileSync(f, 'utf8')); return false } catch (e) { console.log(`${f}: ${e.message}`); return true } })
   console.log(`${rest.length + 1 - bad.length} of ${rest.length + 1} scripts compile`); process.exitCode = bad.length ? 1 : 0
 } else if (verb === 'clean' && target) {        // its worktrees and records; the logbooks and the repository stay
-  const dir = idle(runDir(target)), { repo } = JSON.parse(fs.readFileSync(path.join(dir, 'conf.json'), 'utf8'))
+  const dir = idle(runDir(target)), { repo } = JSON.parse(fs.readFileSync(path.join(dir, 'conf.json'), 'utf8')), ended = await endAll(dir)
+  if (ended) console.log(`stopped ${ended} agent${ended > 1 ? 's' : ''} still at work`)
   for (const l of git(repo, 'worktree', 'list', '--porcelain').split('\n')) if (l.startsWith(`worktree ${fs.realpathSync(dir)}/`)) git(repo, 'worktree', 'remove', '--force', l.slice(9))
   fs.rmSync(dir, { recursive: true }); console.log(`removed ${dir}`)
 } else if (verb === 'book-note' || verb === 'book-add') {

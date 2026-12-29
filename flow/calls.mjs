@@ -66,7 +66,10 @@ export class Call {
       .filter(f => fs.existsSync(f)).sort().map(f => ({ id: path.basename(path.dirname(f)), ...JSON.parse(fs.readFileSync(f, 'utf8')) }))
   }
   tokens() { return this.records().reduce((n, r) => n + (r.tokens ?? 0), 0) }
-  working(all = processes()) { const pid = +this.text('pid'); return pid > 0 && all.some(p => p.pid === pid && p.command.includes('-m subgoal')) }
+  working(all = processes()) {                                      // the number may be somebody else's by now: only a subgoal of this run names it
+    const pid = +this.text('pid'), run = `/${path.basename(path.resolve(this.dir, '../..'))}/`
+    return pid > 0 && all.some(p => p.pid === pid && p.command.includes('-m subgoal') && p.command.includes(run))
+  }
 
   // The run asked for by `argv`, brought to its end. `seen`: how many records there were before it. After a crash its record may
   // be there already (take it), still be written (wait), or be cut (go on from its work, in the same folder).
@@ -90,8 +93,10 @@ export class Call {
     return last
   }
   down(record) { return record.stop_reason === 'provider_failed' && DOWN.test(record.error) }
-  reap(all = processes()) {                                         // an agent whose subgoal was killed goes on alone: --add-dir names its records
-    for (const p of all) if (p.command.includes(`${this.file('records')}/`) && p.pid !== process.pid) try { process.kill(-p.pid, 'SIGKILL') } catch {}
+  reap(all = processes()) {                                         // an agent whose subgoal was killed goes on alone: --add-dir names its records. -> was there one?
+    const alone = all.filter(p => p.command.includes(`--add-dir ${this.file('records')}/`))
+    for (const p of alone) try { process.kill(-p.pid, 'SIGKILL') } catch {}
+    return alone.length > 0
   }
   start(argv, live, env) {
     const io = ['ignore', fs.openSync(this.file('out'), 'a'), fs.openSync(this.file('err'), 'a')]
@@ -109,6 +114,21 @@ export class Call {
     fs.writeFileSync(file + '.end', end); git(this.tree, 'diff', '--binary', `--output=${file}`, this.text('in-run') || this.text('base'), end)
     return fs.statSync(file).size ? file : ''
   }
+}
+
+// Ends what still works for a run whose runtime has ended. A subgoal ends its agent and writes its report, as on Ctrl+C; what is
+// left after 12 seconds is killed. -> how many calls were at work
+export async function endAll(dir) {
+  const home = path.join(dir, 'calls'), calls = (fs.existsSync(home) ? fs.readdirSync(home) : []).map(d => new Call(path.join(home, d)))
+  const busy = () => { const all = processes(); return calls.filter(c => c.working(all)) }
+  const send = (pid, signal) => { try { process.kill(pid, signal) } catch {} }          // it may have ended since
+  const ended = new Set(busy())
+  for (const c of ended) send(+c.text('pid'), 'SIGTERM')
+  for (let i = 0; i < 40 && busy().length; i++) await sleep(300)
+  for (const c of busy()) send(-c.text('pid'), 'SIGKILL')
+  const all = processes(); for (const c of calls) if (c.reap(all)) ended.add(c)
+  if (ended.size) await sleep(300)                                  // a killed one is gone by then, and writes nothing into a folder that is being removed
+  return ended.size
 }
 
 // Put such a patch into the run, whole or not at all, and once: the run's files are never set back, so one that is in stays in.
