@@ -616,6 +616,43 @@ class Books(FlowCase):
         allowed = self.calls()[0]["argv"][-3:]
         self.assertTrue(any(rule.endswith("/book:*)") for rule in allowed), allowed)
 
+    def flags(self, text):
+        """The user's defaults file, and an `opencode` that does what the fake `claude` is told to do"""
+        path = self.top / "config/subgoal/flags"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        self.claude("")
+        fake = self.top / "bin" / "opencode"
+        fake.write_text("""#!/bin/sh
+            claude "$@" > /dev/null || exit 1
+            echo '{"type":"step_start"}'; echo '{"type":"text","part":{"text":"ok"}}'; echo '{"type":"step_finish","part":{"tokens":{"total":100}}}'
+            """)
+        fake.chmod(0o755)
+
+    def test_B6_the_defaults_file_names_another_tool(self):
+        self.flags("--provider claude-code   # until May\n'--provider=opencode' --judge-provider claude-code\n")
+        value = self.files("write(row, 'OK'); note('done', 'ok')")
+        self.assertEqual((value["passed"], [c["argv"][0] for c in self.calls()]), (["a", "b"], ["run", "run"]), self.said)
+        self.assertEqual(self.rows()["a"]["fix_attempts"], 1)
+
+    def test_B7_claude_code_rules_go_to_claude_code_and_to_no_other_tool_unsaid(self):
+        go = "return await agent('x', { allow: ['Bash(make)'], onlyAllow: true, %s })"
+        self.flags("--max-minutes 5")
+        self.run_script(go % "")
+        self.assertIn("Bash(make)", self.calls()[0]["argv"])
+        self.flags("--provider opencode")
+        self.run_script(go % "provider: 'claude-code'")                             # typed for the agent, or for the run: it wins
+        self.run_script(go % "", None, "--provider", "claude-code")
+        for call in self.calls():
+            self.assertIn("Bash(make)", call["argv"])
+        self.run_script(go % "")
+        self.is_(("done", "ok"), "status", "value")
+        self.assertIn("limits nothing", self.said)
+        self.flags("--provider opencode --allow 'Bash(make)'")                      # your own mistake there is still refused by name
+        self.run_script(go % "")
+        self.assertIn("take Claude Code rules", self.out["reason"])
+        self.assertEqual(len(self.calls()), 4)
+
 
 class Feedback(FlowCase):
     BODY = """

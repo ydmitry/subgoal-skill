@@ -41,7 +41,7 @@ It prints one JSON line at the end.
 | `followed` | the items that got feedback. `tested` is `check`, `judge` (an opinion) or `no`: with `no`, read that change yourself. `applied: false` means its change is not in the run: the script or a conflict kept it out, and `patch` there names it |
 | `agents`, `tokens`, `cost_usd`, `uncounted` | the bill over every start of this run; `uncounted` agents were cut and gave no number |
 
-The defaults in `~/.config/subgoal/flags` apply to every agent of a workflow too.
+The defaults in `~/.config/subgoal/flags` apply to every agent of a workflow too. When they or `--provider` name opencode, `allow` and `onlyAllow` limit nothing: they are Claude Code rules.
 
 ## The script
 
