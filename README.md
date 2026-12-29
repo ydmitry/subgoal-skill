@@ -449,6 +449,10 @@ Every run ends with exactly one named stop reason and an exit code:
 | `interrupted` | You pressed Ctrl+C, or the loop got SIGTERM (`kill`, a supervisor's timeout); the running agent or check is stopped too. | 130 |
 | (bad arguments) | Usage error. No run folder is created. | 2 |
 
+The protected paths are compared after a call that failed or ran out of time too: if one changed, the run ends as
+`protected_file_changed`, and the report's `error` line also says why the call ended. A run you stopped stays `interrupted`, and
+that line names the path.
+
 ## Reading or changing the code
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md): the files in reading order, the tests, the size
