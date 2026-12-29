@@ -166,6 +166,24 @@ class Calls(FlowCase):
         self.run_script("for (let i = 0; i < 3; i++) { const r = await agent('up', { isolation: 'worktree' }); await apply(r.patch) } return 1")
         self.assertEqual(self.tree("n"), "3")
 
+    def test_W5b_a_patch_keeps_every_byte(self):
+        """Latin-1 text, Windows line ends, a binary file and a name beyond ASCII: in the run, in its patch, and in the patch of a follow-up."""
+        files = {"latin": b"caf\xe9\n", "crlf": b"a\r\nb\r\n", "bin": bytes(range(256)), "\u00e9t\u00e9": b"\xe8\n"}
+        for name, data in files.items():
+            (self.repo / name).write_bytes(data)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "bytes")
+        self.claude(f"for name in {list(files)}: Path(name).write_bytes(Path(name).read_bytes() * 2)")
+        self.run_script("const r = await agent('x', { isolation: 'worktree' }); return (await apply(r.patch)).ok")
+        self.is_(("done", True), "status", "value")
+        run = self.top / "data/subgoal/flow/runs" / self.out["run"] / "wt"
+        for times, patch in ((2, "patch"), (4, "new_patch")):
+            if times == 4:
+                self.flow("feedback", self.out["run"], "x", "once more")
+            self.git("apply", self.out[patch])
+            for name, data in files.items():
+                self.assertEqual((name, (run / name).read_bytes(), (self.repo / name).read_bytes()), (name, data * times, data * times))
+
     def test_W6_linked_folders_are_there_and_stay_out_of_the_patch(self):
         (self.repo / "deps").mkdir()
         (self.repo / "deps" / "lib").write_text("LIB")
