@@ -6,14 +6,12 @@ import signal
 import sys
 from pathlib import Path
 
-from .claude_code import ClaudeCode
+from . import claude_code, opencode, opencode2
 from .feedback import OPTIONS, follow
 from .judge import judge_prompt
 from .loop import CHECK_TIMEOUT_S, Limits, build_prompt, records_home, run_check, run_loop, safe_workdir
-from .opencode import OpenCode
-from .opencode2 import OpenCode2
 
-PROVIDERS = {"claude-code": ClaudeCode, "opencode": OpenCode, "opencode2": OpenCode2}   # one entry each
+PROVIDERS = {"claude-code": claude_code.ClaudeCode, "opencode": opencode.OpenCode, "opencode2": opencode2.OpenCode2}   # one entry each
 
 EPILOG = """exit codes: 0 goal_met, unchecked | 1 out_of_iterations, out_of_time, out_of_tokens
             2 bad arguments, check_already_passes | 3 provider_failed, protected_file_changed | 130 interrupted
@@ -23,7 +21,7 @@ safety:     the worker edits DIR and runs commands there as you, unsandboxed; th
             edit tools but run commands too (README, "Safety"). Use a clean git tree or a branch, and read the diff."""
 
 
-def parse_args(argv=None):
+def parse_args(typed):
     p = argparse.ArgumentParser(prog="python3 -m subgoal", epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Call a coding agent, a fresh session per step, until --check exits 0, --judge says met, or both, or a budget ends.")
     p.add_argument("--dir", required=True, help="the folder the agent works in (never $HOME or /)")
@@ -45,15 +43,13 @@ def parse_args(argv=None):
     p.add_argument("--judge-model", metavar="NAME", help="model for the judge and the planner; default: --model, on the same tool")
     p.add_argument("--provider", choices=PROVIDERS, default="claude-code", help="the worker's tool; default claude-code")
     p.add_argument("--judge-provider", choices=PROVIDERS, help="the judge's and the planner's tool; default: --provider")
-    p.add_argument("--plan", action="store_true", help="a read-only plan before step 1 (never with --check); default: none")
-    p.add_argument("--no-plan", dest="plan", action="store_false", help=argparse.SUPPRESS)      # the default now; older lines
+    p.add_argument("--plan", action=argparse.BooleanOptionalAction, help="a read-only plan before step 1 (never with --check); default: none")
     p.add_argument("--same-session", action="store_true", help="later steps continue the worker's chat with what the check or the judge said")
     p.add_argument("--dry-run", action="store_true", help="print the provider commands and the prompts; no call, no run folder")
     file = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config", "subgoal", "flags")
     found = shlex.split(file.read_text(), comments=True) if file.is_file() else []
     if {"--dir", "--goal", "--goal-file"} & {flag.split("=")[0] for flag in found}:
         p.error(f"{file}: a default --dir or goal makes no sense; type it")
-    typed = sys.argv[1:] if argv is None else list(argv)
     args = p.parse_args(found + typed)
     args.defaults, args.after = f"defaults from {file}: {shlex.join(found)}\n" * bool(found), None
     try:
@@ -70,9 +66,15 @@ def parse_args(argv=None):
     return args
 
 
+def _hangup(number, _frame):
+    signal.signal(number, signal.SIG_IGN)       # the shell and the kernel may each send one: a second must not cut the stop short
+    raise KeyboardInterrupt
+
+
 def main(argv=None):
     signal.signal(signal.SIGTERM, signal.default_int_handler)      # kill or a supervisor's stop ends the run as Ctrl+C does
-    args = parse_args(argv)
+    signal.signal(signal.SIGHUP, signal.getsignal(signal.SIGHUP) or _hangup)       # so does a closed terminal; under nohup it stays ignored
+    args = parse_args(sys.argv[1:] if argv is None else list(argv))
     allow = [f"Bash({args.check})"] if args.check is not None else ["Bash", "Read"] * (not args.only_allow)     # no check: any command
     records = records_home(args.dir)
     provider = PROVIDERS[args.provider](model=args.model, allow=allow + args.allow, records=records)
