@@ -302,6 +302,24 @@ class LoopTest(unittest.TestCase):
         run = self.go([fixes_and_runs_the_check], check=leaves, protect=["tests"])
         self.ended(run, R.GOAL_MET, 0, calls=1)                         # the pre-check's file stops nothing
 
+    def test_L22b_what_the_first_run_of_the_check_leaves_in_a_protected_folder_is_not_the_workers(self):
+        (self.dir / "tests").mkdir()
+        (self.dir / "tests" / "test_app.txt").write_text("the finish line\n")
+        logs = self.script("logs.py", "open('tests/results.log', 'a').write('run\\n')\nexit('done' not in open('app.py').read())\n")
+        run = self.go([edit("app.py", "done\n")], check=logs, protect=["tests"])
+        self.ended(run, R.GOAL_MET, 0, calls=1)
+
+    def test_L22c_a_change_that_the_check_may_have_made_names_the_check(self):
+        (self.dir / "tests").mkdir()
+        logs = self.script("logs.py", "open('tests/results.log', 'a').write('run\\n')\nexit('done' not in open('app.py').read())\n")
+        for check, protect, steps, named in ((logs, "tests", [say()] * 2, True), (CHECK, "test_app.py", [edit("test_app.py", "moved\n")], False)):
+            with self.subTest(protect=protect):
+                (self.dir / "app.py").write_text("todo\n")
+                run = self.go(steps, check=check, protect=[protect])
+                self.ended(run, R.PROTECTED_FILE_CHANGED, 3, calls=len(steps))      # the log grew again after step 1
+                self.assertIn(f"the worker changed protected paths: {protect}", self.printed)
+                self.assertEqual("the check" in run.error, named)   # only a check that was seen to write there is a suspect
+
     def test_L30_same_session_sends_the_findings_back_to_the_workers_own_chat(self):
         steps = [edit("app.py", "halfway\n", session="chat-1"), edit("app.py", "done\n", session="chat-1")]
         run = self.go(steps, same_session=True)

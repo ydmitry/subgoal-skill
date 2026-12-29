@@ -346,8 +346,9 @@ These were small fixes, with few runs each, and the models may have seen the rea
   check itself was refused; the worker's reply or notes say what was blocked.
 - **`--protect PATH`** names files the worker and the judge must not touch, such as the tests.
   If the worker changes one, the run stops before anything is checked; if a command the judge
-  runs changes one, the run stops and its verdict does not count. (A file the check itself leaves there, such as an ApprovalTests
-  `.received` file, is seen only after the next worker step, as before.)
+  runs changes one, the run stops and its verdict does not count. (What the check itself leaves there when it runs before step 1, such as an
+  ApprovalTests `.received` file, does not count. Something new that a later run of it leaves is seen after the next worker step,
+  and the error then names the check as a possible cause: let it write elsewhere.)
 
 The worker's own "I'm done" is printed in the report, but never trusted.
 
