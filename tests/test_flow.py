@@ -208,6 +208,56 @@ class Resume(FlowCase):
         self.flow("resume", self.out["run"], "--answer", "y")
         self.is_(("done", 2), "status", "agents")
 
+    # BAD fails for a reason of its own, and says it in other words each time, as an API error with a request id does
+    FAILS = "text = P.split()[0]\nif text == 'BAD' and not (here / 'mended').exists(): down(f'Prompt is too long, {time.time_ns()}')"
+
+    def asked(self, since):
+        return [c["prompt"].split()[0] for c in self.calls()][since:]
+
+    def test_R3b_a_branch_that_always_fails_costs_a_resume_only_itself(self):
+        self.claude(self.FAILS)
+        self.run_script("""
+            const all = await parallel([() => agent('BAD'), () => agent('GOOD')]); const later = await agent('LATER')
+            return [all, later, await ask('one?'), await ask('two?')]""")
+        self.is_(("needs_human", "one?"), "status", "reason")
+        self.flow("resume", self.out["run"], "--answer", "1")
+        self.is_(("needs_human", "two?"), "status", "reason")
+        self.assertEqual(self.asked(3), ["BAD"])                                    # tried again, for what stopped it may be over
+        self.flow("resume", self.out["run"], "--answer", "2")
+        self.is_(("done", [[None, "GOOD"], "LATER", "1", "2"]), "status", "value")  # and no answer was asked for twice
+        self.assertEqual(self.asked(4), ["BAD"])
+
+    def test_R3c_once_it_succeeds_what_came_after_it_runs_again(self):
+        self.claude(self.FAILS)
+        self.run_script("const [bad] = await parallel([() => agent('BAD'), () => agent('GOOD')]); const later = await agent('LATER'); return [bad, later, await ask('one?')]")
+        (self.top / "mended").write_text("")
+        self.flow("resume", self.out["run"], "--answer", "1")
+        self.assertEqual(self.asked(3), ["BAD", "LATER"])
+        self.is_((["BAD", "LATER", "1"], 5), "value", "agents")
+
+    def test_R3d_a_failure_in_a_later_stage_and_one_that_the_script_catches(self):
+        self.claude(self.FAILS)
+        self.run_script("""
+            const done = await pipeline(['x', 'y'], v => agent(`${v}1`), (v, item) => agent(item === 'x' ? 'BAD' : 'y2'), v => agent(`${v} 3`))
+            let why; try { await agent('BAD alone') } catch (e) { why = e.message }
+            return [done, await agent('LATER'), await ask(`it failed, go on? ${why}`)]""")
+        self.is_(("needs_human",), "status")
+        before = len(self.calls())
+        self.flow("resume", self.out["run"], "--answer", "yes")                     # the script is told the first reason again, so it asks the same
+        self.is_(("done", [[None, "y2"], "LATER", "yes"]), "status", "value")
+        self.assertEqual(self.asked(before), ["BAD", "BAD"])
+
+    def test_R3e_a_run_that_ends_in_a_failure_names_the_last_one(self):
+        self.claude("down('Prompt is too long')")
+        self.run_script("await agent('x'); return 1")
+        for error, status in (("Invalid model name", "error"), ("Connection error", "stopped"), ("Connection error", "stopped")):    # an outage is no failure of the step
+            self.claude(f"down('{error}')")
+            self.flow("resume", self.out["run"])
+            self.is_((status, f"claude -p failed (exit 1): {error}"), "status", "reason")
+        self.claude("")
+        self.flow("resume", self.out["run"])
+        self.is_(("done", 1), "status", "value")
+
     def killed(self, body, act, whole=False):
         """Start the flow, kill -9 its runtime once the agent wrote `at`; with `whole`, its subgoal and its agent too."""
         self.claude(act)
