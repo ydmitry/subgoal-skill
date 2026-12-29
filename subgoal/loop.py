@@ -153,6 +153,7 @@ class Run:
     pid: int = field(default_factory=os.getpid)
     follows: str | None = None       # a follow-up (feedback.py): the folder of the run before it
     feedback_tested: str | None = None           # by the "check", the "judge" (an opinion) or "no"
+    absent: list = field(default_factory=list)   # --protect paths that did not exist when the run began: nothing to guard, maybe a typo
 
 
 def run_check(check, workdir, timeout_s, step=0):
@@ -165,7 +166,7 @@ def build_prompt(goal, check, protect, notes_path, notes, last, skills=(), plan=
     """The same template every step, built from files, never from chat. `last` is the last CheckResult or Verdict.
     `follows`: a follow-up; `held`: its check passed before step 1, so it guards the earlier work and says nothing about the feedback."""
     notes = notes[:NOTES_CAP] + f"\n[... notes cut at {NOTES_CAP:,} characters]" if len(notes) > NOTES_CAP else notes
-    plan = f"{plan}\n\n" if plan else ""                         # a plan comes with its PLAN (made ...) line
+    plan = f"{FIRST_PLAN}\n{plan}\n\n" if plan else ""
     if check is None and not judged:      # the one step has no loop to explain, and notes only in a follow-up
         keep = f"\nDo not edit these paths (the run stops if they change): {', '.join(protect)}\n" if protect else ""
         return f"{goal.strip()}\n\n{plan}{FINISH_NONE}\n{keep}" + f"\nNOTES FROM THE EARLIER RUN\n{notes}" * bool(notes)
@@ -215,7 +216,7 @@ def run_loop(goal, check, workdir, provider: Provider, limits=Limits(), protect=
         folder = folder.with_name(folder.name + "b")
     folder.mkdir(parents=True)
     run, start = Run(goal, check, workdir, list(protect), provider.describe(), limits, folder,
-                     judge=judge.describe() if judge else None, options=options or {},
+                     judge=judge.describe() if judge else None, options=options or {}, absent=[p for p in protect if not (workdir / p).exists()],
                      follows=after and after["folder"], feedback_tested="no" if after else None), clock()
 
     def time_left():
@@ -375,8 +376,7 @@ def _plan(run, planner, time_left):
     (run.folder / "plan.md").write_text(reply.text + "\n")
     run.tokens, run.cost_usd = add(run.tokens, reply.tokens), add(run.cost_usd, reply.cost_usd)
     print(f"plan  {count(reply.tokens)} tokens", file=sys.stderr)
-    text = reply.text.strip()[:PLAN_CAP]
-    return f"{FIRST_PLAN}\n{text}" if text else ""
+    return reply.text.strip()[:PLAN_CAP]
 
 
 def _check(run, step):
@@ -440,9 +440,8 @@ def report(run):
                  if checked else "subgoal: DONE, NOT CHECKED: one step ran, and nothing verified it. Read the diff and run the tests."]
     else:
         lines = [f"subgoal: GOAL NOT MET ({run.stop_reason.value})"]
-    limit = f"limit {limits.max_tokens:,}" if limits.max_tokens else "no limit set"
     tokens = "unknown: token limit NOT enforced (provider reported no tokens)" if run.tokens is None and limits.max_tokens \
-        else f"{count(run.tokens)} ({limit}; as reported by the provider)"
+        else f"{count(run.tokens)} ({f'limit {limits.max_tokens:,}' if limits.max_tokens else 'no limit set'}; as reported by the provider)"
     cost = "unknown" if run.cost_usd is None else \
         f"${run.cost_usd:.2f} (the provider's own estimate; a subscription is not billed per call)"
     if run.steps == 0 and run.tokens is None and run.cost_usd is None:      # a plan's numbers still show
@@ -455,11 +454,11 @@ def report(run):
     if judged:
         gates.append(f"judge     {'once the check exits 0' if checked else 'no check command'}: an agent with no edit tools decides"
                      f"      {f'last verdict after step {v.step}: {v}' if v else 'no verdict yet'}")
-    calls = f" (judge calls: {run.judge_calls})" * judged
     lines += [f"  goal      {' '.join(run.goal.split())}",
               *[f"  {gate}" for gate in gates],
+              *[f"  protect   no such path when the run began, so there was nothing to guard: {', '.join(run.absent)}"] * bool(run.absent),
               *[f"  feedback  {TESTED.get(run.feedback_tested)}", f"  follows   {run.follows}/"] * bool(run.follows),
-              f"  steps     {run.steps} of {limits.max_iterations} worker calls{calls}",
+              f"  steps     {run.steps} of {limits.max_iterations} worker calls" + f" (judge calls: {run.judge_calls})" * judged,
               f"  time      {mmss(run.seconds)} of {mmss(limits.max_seconds)} "
               f"({' and '.join(['checks'] * checked + ['judge calls'] * judged) or 'all calls'} included)",
               f"  tokens    {tokens}",
