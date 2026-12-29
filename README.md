@@ -445,7 +445,7 @@ Every run ends with exactly one named stop reason and an exit code:
 | `unchecked` | No `--check` and no `--judge`: one step ran and nothing verified it. Or a `--feedback` run whose check passed before it and still does: nothing verified the feedback. | 0 |
 | `check_already_passes` | The check exited 0 before any step, so it cannot tell done from not done. No step ran. (Not with `--judge`, which then decides.) | 2 |
 | `out_of_iterations` | All N worker calls were made (default 4). | 1 |
-| `out_of_time` | The wall-clock limit was reached (default 30 minutes). | 1 |
+| `out_of_time` | The wall-clock limit was reached (default 30 minutes). A worker it cuts off still gets its check, which may take up to 10 minutes more: without `--judge`, a pass then ends the run as `goal_met`. | 1 |
 | `out_of_tokens` | The `--max-tokens` limit was reached. | 1 |
 | `provider_failed` | The agent tool was missing, failed, or returned unreadable output. | 3 |
 | `protected_file_changed` | The worker changed a `--protect` path (nothing is checked), or a command the judge ran did (its verdict does not count). | 3 |
