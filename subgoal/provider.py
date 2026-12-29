@@ -8,7 +8,7 @@ from typing import Protocol
 class Reply:
     text: str                      # the agent's final message: recorded, never trusted
     tokens: int | None = None      # tokens the call used, if the tool reports them
-    cost_usd: float | None = None  # the tool's own estimate, if it gives one
+    cost_usd: float | None = None  # the tool's own estimate for this call alone, if it gives one
     session: str | None = None     # an id to look the call up later, if any
     trace: str | None = None       # one short line per tool call, in order: tool and key argument, never the result
 
