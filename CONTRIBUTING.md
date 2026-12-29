@@ -25,6 +25,7 @@ The workflows are separate, in JavaScript, and use subgoal only through its comm
 |---|---|
 | [`flow/journal.mjs`](flow/journal.mjs) | What a run remembers, and the one rule that says when a remembered answer still counts. |
 | [`flow/calls.mjs`](flow/calls.mjs) | One agent call: its folder, its subgoal, its patch, and what happens to it after a crash. |
+| [`flow/links.mjs`](flow/links.mjs) | What leads from a linked folder back into the checkout, looked at before a run starts. |
 | [`flow/run.mjs`](flow/run.mjs) | The functions a script gets, the feedback on one item, the bill. |
 | [`flow/logbook.mjs`](flow/logbook.mjs) | The table agents write to and the script checks. |
 | [`flow/flow.mjs`](flow/flow.mjs) | The command line. |
