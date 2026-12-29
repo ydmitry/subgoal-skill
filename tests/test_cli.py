@@ -17,6 +17,7 @@ from subgoal.claude_code import ClaudeCode
 from subgoal.cli import main
 from subgoal.loop import Limits, StopReason, records_home
 from subgoal.opencode import OpenCode
+from subgoal.provider import Reply
 
 CORE = Path(__file__).resolve().parent.parent / "subgoal"
 
@@ -31,12 +32,16 @@ class CliTest(unittest.TestCase):
         self.addCleanup(nobody.stop)
 
     def cli(self, *argv):
-        out = io.StringIO()
-        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+        return self.said(*argv)[:2]
+
+    def said(self, *argv):
+        """main() with these flags -> exit code, stdout, stderr"""
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
             try:
-                return main(list(argv)), out.getvalue()
+                return main(list(argv)), out.getvalue(), err.getvalue()
             except SystemExit as stop:
-                return stop.code, out.getvalue()
+                return stop.code, out.getvalue(), err.getvalue()
 
     def test_X1_dry_run(self):
         with mock.patch.object(ClaudeCode, "run", side_effect=AssertionError("a dry run calls nobody")):
@@ -61,6 +66,20 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("pre-check: exit 0. It already passes, so a run would stop before any step "
                       "(check_already_passes): make it fail first.", out)
+
+    def test_X1c_a_protected_path_that_does_not_exist_is_named(self):
+        (self.dir / "test_a.py").write_text("the finish line\n")
+        run = ("--dir", str(self.dir), "--goal", "Say hi.", "--protect", "test_a.py")
+        absent = (*run, "--protect", "test_b.py", "--protect", "tests/*.py")            # a typo, and a pattern that the shell left alone
+        with mock.patch.object(ClaudeCode, "run", return_value=Reply("hi")):
+            for argv, named in ((absent, True), (run, False)):
+                code, dry = self.cli(*argv, "--dry-run")
+                self.assertEqual(code, 0)                                               # not refused: that nobody makes it may be meant
+                code, report, start = self.said(*argv)
+                self.assertEqual(code, 0)
+                for text in (dry.split("first prompt")[0], start, report):              # before the yes, at the start and at the end
+                    said = ["no such path" in text, *(path in text for path in ("test_b.py", "tests/*.py", "test_a.py"))]
+                    self.assertEqual(said, [named, named, named, False], text)
 
     def test_X2_argument_guards(self):
         ok, here = ["--goal", "g", "--check", "true"], ["--dir", str(self.dir)]

@@ -20,7 +20,7 @@ description: Use for a task in a folder that needs more than a few tool calls an
 
 - **Goal:** a few short lines of observable done criteria, plus any constraint ("without editing the tests").
 - **Check:** a command or script (`--check ./check.sh`; `&&` or `|` go in a script) that fails now and exits 0 only when the goal holds. One that already passes ends the run before any step (`check_already_passes`), unless `--judge` follows (then it guards); the dry run says so. The worker may run only that exact command: `--allow 'Bash(pytest:*)'` (your test runner) lets it look for regressions.
-- **Protect:** `--protect` the tests, the check script, any file the work must not change. If unclear, ask the user.
+- **Protect:** `--protect` the tests, the check script, any file the work must not change. If unclear, ask the user. The dry run names a path that does not exist (a typo, a pattern): correct it.
 
 ## 2. Launch: dry run first, then the real run in the background
 

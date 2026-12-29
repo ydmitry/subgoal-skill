@@ -79,13 +79,14 @@ def main(argv=None):
     tool = args.judge_provider or args.provider                     # the judge's and the planner's; a model name is one tool's
     readonly = PROVIDERS[tool](model=args.judge_model or (args.model if tool == args.provider else None), edit=False, records=records)
     judge, after = readonly if args.judge else None, args.after
+    absent = "".join(f"--protect {p}: no such path, nothing to guard (a pattern is not expanded)\n" for p in args.protect if not (args.dir / p).exists())
     if args.dry_run:
         last = None if args.check is None else run_check(args.check, args.dir, CHECK_TIMEOUT_S)
         held, same = bool(last) and last.exit_code == 0, bool(after) and after["check"] == args.check
         warn = ". It already passes, so a run would stop before any step (check_already_passes): make it fail first." \
             if held and not judge and not same else ""
         print(args.defaults + "DRY RUN: no agent call, no run folder." + (f" Your check ran once as the pre-check: exit {last}{warn}" if last else ""))
-        print(f"provider: {provider.describe()}\n\nfirst prompt:\n")
+        print(f"{absent}provider: {provider.describe()}\n\nfirst prompt:\n")
         print(build_prompt(args.goal, args.check, args.protect, records / "<run-id>" / "notes.md", after["carried"] if after else "", last,
                            judged=bool(judge), held=held, follows=bool(after)))
         print("\nplan: none (a run with a check has no planner)" if last else f"\nplan: a read-only session before step 1\n"
@@ -95,7 +96,7 @@ def main(argv=None):
             print(f"\njudge: {judge.describe()}\n\njudge prompt, after each step{' whose check exits 0' * bool(last)}:\n")
             print(judge_prompt(args.goal, args.dir, "<the worker's last words go here>", records / "<run-id>"))
         return 0
-    print(args.defaults * bool(after), end="", file=sys.stderr)     # from a record that a worker can write to: say what it gave
+    print(args.defaults * bool(after) + absent, end="", file=sys.stderr)     # from a record that a worker can write to: say what it gave
     limits = Limits(args.max_iterations if args.check is not None or judge else 1, args.max_minutes * 60, args.max_tokens)
     return run_loop(args.goal, args.check, args.dir, provider, limits, args.protect, judge=judge,
                     plan=readonly if args.plan else None, same_session=args.same_session,
