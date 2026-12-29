@@ -29,7 +29,7 @@ class WholeFix(test_flow.FlowCase):
     def start(self, act, **more):
         self.claude(test_flow.textwrap.dedent(AGENTS) + test_flow.textwrap.dedent(act))
         self.flow("run", "whole-fix", "--dir", self.repo, "--args", json.dumps(ARGS | more))
-        return self.out["value"]
+        return self.out.get("value")
 
     def test_W1_a_gap_proved_by_a_test_is_closed_and_the_hunt_goes_on(self):
         value = self.start("""
@@ -68,6 +68,14 @@ class WholeFix(test_flow.FlowCase):
         self.assertEqual((value["ok"], value["found"], value["refused"]), (False, [], []), self.out)
         self.is_(("done", 2), "status", "agents")                                   # fix, repair: no hunt
         self.assertIn("AssertionError", value["suite"])
+
+    def test_W4b_a_usage_limit_cuts_the_fix_and_a_resume_goes_on(self):
+        self.start("write('kind.py', 'def kind(n):\\n'); down('You have hit your usage limit')")
+        self.is_(("stopped",), "status")
+        self.claude(test_flow.textwrap.dedent(AGENTS) + "if who == 'fix': write('kind.py', WHOLE)")
+        self.flow("resume", self.out["run"])
+        self.is_(("done", 4), "status", "agents")                                   # the fix twice, two quiet hunts
+        self.assertTrue(self.out["value"]["ok"], self.out)
 
     def test_W5_allow_holds_for_every_agent_and_each_may_run_the_tests(self):
         act = """

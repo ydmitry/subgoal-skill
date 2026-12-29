@@ -21,6 +21,8 @@ export function journal(file, spent, unseen, reached) {
   reached.clear()
   // `same`: for a command, whose answer may have changed while the run was paused. It runs again, and the old answer stands only
   // if it says the same; but when paid work came after it, the old answer is kept and noted in `unseen`, for a look at the end.
+  // Work in the run's own files counts from its beginning, which is a line too, `begun`, with no place and so no answer: when a
+  // limit or a kill cuts it, half of it is there, and the command would look at that half, not at what it was asked about.
   return async (kind, input, run, { same, label } = {}) => {
     const s = scope.getStore(), since = s.since, at = `${s.path}#${s.n++}`, key = sha(JSON.stringify([kind, input])), hit = known.get(at)
     reached.add(at)
