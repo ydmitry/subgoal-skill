@@ -49,6 +49,18 @@ function wrong(build, command, list, cwd = '.') {
     return [`${c.name}\n  input ${short(c.input, 200)}\n  old   ${part(c.answer)}\n  new   ${got.error ?? part(got.answer)}`]
   })
 }
+// Takes a path out of the copy, and out of nothing else. A folder given with --link is a link in the copy too, and behind it lie the user's
+// own files: such a link on the way gives place to a copy of what it leads to.
+function remove(f, copy) {
+  const inside = p => `${p}/`.startsWith(`${copy}/`), p = path.resolve(copy, f)
+  if (p === copy || !inside(p)) broken(`${f} is not a path inside the repository`)
+  for (let i = copy.length; (i = p.indexOf('/', i + 1)) > 0;) {
+    const at = p.slice(0, i); if (!fs.existsSync(at)) return
+    const real = fs.realpathSync(at); if (inside(real)) continue
+    fs.unlinkSync(at); if (spawnSync('cp', ['-RP', real, at]).status !== 0) broken(`${real} cannot be copied`)
+  }
+  fs.rmSync(p, { recursive: true, force: true })
+}
 // Held back: about a quarter, by the name alone, so that a case stays on its side when others are added
 const rank = c => parseInt(createHash('sha256').update(c.name).digest('hex').slice(0, 8), 16) / 2 ** 32
 const held = () => fs.existsSync(kept) ? read(kept) : []
@@ -72,10 +84,10 @@ if (cmd === 'try') {
   if (bad.length) no(`${list.length - bad.length} of ${list.length} answers are the same as the old code's. The first that are not:\n${bad.slice(0, 5).join('\n')}`)
   console.log(`all ${list.length} answers are the same as the old code's`)
 } else if (cmd === 'alone') {
-  const [build, command, ...old] = rest, seen = read(file), copy = fs.mkdtempSync(path.join(os.tmpdir(), 'alone-'))
+  const [build, command, ...old] = rest, seen = read(file), copy = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'alone-')))
   process.on('exit', () => fs.rmSync(copy, { recursive: true, force: true }))
   if (spawnSync('cp', ['-RP', './.', copy]).status !== 0) broken('the files cannot be copied')
-  for (const f of old) { const p = path.resolve(copy, f); if (p.startsWith(copy + path.sep)) fs.rmSync(p, { recursive: true, force: true }) }
+  for (const f of old) remove(f, copy)
   const names = new Set(seen.map(c => c.name)), unseen = held().filter(c => !names.has(c.name)), bad = wrong(build, command, [...seen, ...unseen], copy)
   const missed = unseen.filter(c => bad.some(b => b.startsWith(`${c.name}\n`))).length
   console.log(`without the old code: ${seen.length - (bad.length - missed)} of ${seen.length} cases the builder saw, ${unseen.length - missed} of ${unseen.length} held back`)

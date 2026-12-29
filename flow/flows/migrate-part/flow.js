@@ -4,6 +4,8 @@ export const meta = { name: 'migrate-part', description: 'Rebuild one part in an
 for (const k of ['part', 'old', 'ask_old', 'ask_new', 'into', 'stack']) if (!args?.[k]?.length) throw new Error(`--args needs ${k}`)
 const { part, old, ask_old, ask_new, into, stack, build = 'true', least = 40, cases = `${into}/cases.json`, protect = [], allow = ['Bash', 'Read'] } = args
 if (!Array.isArray(old)) throw new Error('old is a list of paths')
+const out = old.find(f => /^(\/|\.\.(\/|$))/.test(f))                       // it could not be taken away at the end
+if (out) throw new Error(`old: ${out} is not a path inside the repository`)
 const word = s => /^[\w./-]+$/.test(s) ? s : `'${String(s).replaceAll("'", `'\\''`)}'`      // one word of a shell command
 const same = (...argv) => `node "$FLOW_DIR/same.mjs" ${argv.map(word).join(' ')}`
 const files = old.map(f => `- \`${f}\``).join('\n')
