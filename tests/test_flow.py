@@ -321,6 +321,60 @@ class Resume(FlowCase):
         self.is_(("stopped", "interrupted", 0), "status", "reason", "agents")
         self.assertNotIn(str(self.top / "x"), subprocess.run(["ps", "-A", "-ww", "-o", "command="], capture_output=True, text=True).stdout)
 
+    def asks_beside(self, work):
+        """A run that stops with a question while this other branch, which writes `at`, is at work -> its id"""
+        self.run_script(f"""
+            const asks = async () => {{ await check('until [ -e {self.top}/at ]; do sleep 0.1; done'); return ask('which?') }}
+            return await parallel([() => {work}, asks])""")
+        self.is_(("needs_human", "which?"), "status", "reason")
+        return self.out["run"]
+
+    def left(self, words):
+        """The processes of this test whose command line holds `words`."""
+        ps = subprocess.run(["ps", "-A", "-ww", "-o", "command="], capture_output=True, text=True).stdout
+        return [line for line in ps.splitlines() if str(self.top) in line and words in line]
+
+    def test_R11b_a_question_names_the_agents_still_at_work_and_a_resume_takes_what_they_did(self):
+        self.claude("write(here / 'at', ''); time.sleep(3); text = 'long done'")
+        rid = self.asks_beside("agent('work for long', { label: 'long' })")
+        self.is_((["long"],), "at_work")
+        self.flow("resume", rid, "--answer", "blue")
+        self.is_(("done", ["long done", "blue"], 1, None), "status", "value", "agents", "at_work")
+
+    def test_R11c_clean_stops_the_agents_still_at_work_before_their_folder_goes(self):
+        self.claude("""
+            import signal
+            signal.signal(signal.SIGTERM, lambda *_: (write(here / 'asked', ''), sys.exit()))
+            write(here / 'at', ''); time.sleep(30)""")
+        rid = self.asks_beside("agent('work for long')")
+        self.assertIn("stopped 1 agent still at work", self.flow("clean", rid)["text"])
+        self.assertEqual((self.out["exit"], self.left("claude"), self.left("-m subgoal")), (0, [], []))
+        self.assertTrue((self.top / "asked").exists())                              # its subgoal asked it to end, as on Ctrl+C
+        self.assertEqual(list((self.top / "data/subgoal/flow/runs").iterdir()), [])
+
+    def test_R11d_clean_stops_an_agent_whose_subgoal_was_killed(self):
+        rid = self.killed("await agent('x')", "write(here / 'at', ''); time.sleep(30)", whole=True)
+        self.assertEqual(len(self.left("claude")), 1)
+        self.assertIn("stopped 1 agent", self.flow("clean", rid)["text"])
+        self.assertEqual((self.out["exit"], self.left("claude")), (0, []))
+
+    def test_R11e_clean_never_touches_a_process_that_is_not_the_run_s_own(self):
+        self.claude("")
+        self.run_script("return await agent('x')")
+        run = self.top / "data/subgoal/flow/runs" / self.out["run"]
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "-m", "subgoal", "--dir", str(self.repo)], start_new_session=True)
+        self.addCleanup(other.kill)
+        next(run.glob("calls/*/pid")).write_text(str(other.pid))                    # the system gave the number to somebody else since
+        reader = subprocess.Popen(["tail", "-f", next(run.glob("calls/*/records/*/*/report.md"))], start_new_session=True, stdout=subprocess.DEVNULL)
+        self.addCleanup(reader.kill)
+        self.assertEqual(self.flow("clean", run.name)["text"], f"removed {run}\n")
+        self.assertEqual((other.poll(), reader.poll()), (None, None))
+
+    def test_R11f_a_command_of_another_branch_ends_with_the_run(self):
+        self.claude("")
+        self.asks_beside(f"check('echo > {self.top}/at; sleep 41; echo {self.top}/x')")       # nobody would read its answer: a resume runs it again
+        self.assertEqual(self.left("sleep 41"), [])
+
     def test_R12_a_row_lost_at_the_end_is_repaired_by_the_resume(self):
         folder = self.repo / ".flows" / "docs"
         shutil.copytree(FLOW.parent / "flows" / "fix-files", folder)
