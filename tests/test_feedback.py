@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -177,6 +178,15 @@ class FeedbackTest(unittest.TestCase):
         self.assertIn("says nothing about the feedback", out)
         self.assertIn("passed before this follow-up", self.worker.prompts[0])
         self.assertNotIn("The goal counts as met only when", self.worker.prompts[0])
+
+    def test_F10b_a_follow_up_cut_off_by_the_time_limit_is_not_done(self):
+        def cut_off(workdir):
+            time.sleep(0.3)
+            raise ProviderError("no reply within 0s")
+        self.go("--goal", "g", "--check", DONE, steps=[edit("app.py", "done\n")])
+        code, out = self.go("--feedback", "add an alias", "--max-minutes", "0.005", steps=[cut_off])
+        self.assertEqual((code, self.record()["stop_reason"]), (1, "out_of_time"))      # the check still passes, as it did before the feedback
+        self.assertIn("no reply within 0s", out)
 
     def test_F11_feedback_that_breaks_the_check_gets_another_step(self):
         self.go("--goal", "g", "--check", DONE, steps=[edit("app.py", "done\n")])

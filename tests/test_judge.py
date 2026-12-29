@@ -175,6 +175,17 @@ class JudgeLoopTest(unittest.TestCase):
         self.ended(run, R.OUT_OF_TIME, 1, worker=2, judge=1)           # the judge gets the time that is left
         self.assertEqual(self.judge.timeouts, [300])
 
+    def test_J7b_a_worker_cut_off_by_the_time_limit_gets_a_check_but_no_judge(self):
+        now = [0.0]
+
+        def cut_off(workdir):
+            (workdir / "app.py").write_text("done\n")
+            now[0] += 1000
+            raise ProviderError("no reply within 1000s")
+        run = self.go([cut_off], [judges(True)], check="grep -q done app.py", limits=Limits(max_seconds=1000), clock=lambda: now[0])
+        self.ended(run, R.OUT_OF_TIME, 1, worker=1, judge=0)           # met needs both, and no call is started past a limit
+        self.assertIn("last run after step 1: exit 0", self.printed)
+
     def test_J8_with_a_check_the_judge_is_asked_only_once_it_passes(self):
         run = self.go([say("not yet"), edit("app.py", "done\n", text="Done.")], [judges(True, "app.py says done.")],
                       check="grep -q done app.py")

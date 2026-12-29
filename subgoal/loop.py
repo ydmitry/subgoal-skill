@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .judge import CAP, Verdict, judge_prompt, parse_verdict
 from .process import run_process
-from .provider import Provider, ProviderError
+from .provider import Provider, ProviderError, Reply
 
 CHECK_TIMEOUT_S = 600   # a check may take this long, so a run's time can overshoot by one check
 NOTES_CAP = 8_000       # characters of notes.md that go into the prompt
@@ -265,9 +265,11 @@ def _steps(run, provider, judge, guarded, time_left, planner=None, same_session=
         try:
             reply = _work(run, provider, step, prompt, session, time_left)      # c: a fresh session, or the same chat
         except ProviderError as error:
-            run.error = str(error)
-            write_json(step / "call.json", {"error": run.error, "seconds": round(time.monotonic() - began)})
-            return StopReason.OUT_OF_TIME if time_left() <= 0 else StopReason.PROVIDER_FAILED
+            reply = Reply(f"({error})")                             # cut off by the time limit, it may have met the goal: the check tells,
+            if time_left() > 0 or run.check is None or held:        # unless it passed before this step too
+                run.error = str(error)
+                write_json(step / "call.json", {"error": run.error, "seconds": round(time.monotonic() - began)})
+                return StopReason.OUT_OF_TIME if time_left() <= 0 else StopReason.PROVIDER_FAILED
         worker_s = time.monotonic() - began
         (step / "reply.md").write_text(reply.text + "\n")           # d: kept for you, not the model
         if reply.trace is not None:                                 # its tool calls, as the provider saw them
@@ -306,9 +308,7 @@ def _steps(run, provider, judge, guarded, time_left, planner=None, same_session=
                                                                 (after["last_check"]["exit_code"], after["last_check"]["step"]) == (0, after["steps"]))
                 run.feedback_tested = "check" if fails_now else "judge" if judge else "no"
             return StopReason.UNCHECKED if held and judge is None else StopReason.GOAL_MET
-        if stop := _budget(run, time_left):                         # h
-            return stop
-    return StopReason.OUT_OF_ITERATIONS
+    return _budget(run, time_left) or StopReason.OUT_OF_ITERATIONS  # h: a limit crossed in the last step is the reason
 
 
 def _work(run, provider, step, prompt, session, time_left):
