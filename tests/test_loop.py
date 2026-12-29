@@ -6,7 +6,7 @@ Every stop reason has at least one test:
     goal_met                 0     L2, L13
     check_already_passes     2     L1 (at the pre-check: no step runs)
     out_of_iterations        1     L3, L4, L8, L12
-    out_of_time              1     L6, L6b (the provider ran out of time)
+    out_of_time              1     L6, L6b and L6c (the provider ran out of time)
     out_of_tokens            1     L7
     provider_failed          3     L9
     protected_file_changed   3     L11
@@ -102,6 +102,35 @@ class LoopTest(unittest.TestCase):
             raise ProviderError("timed out")
         run = self.go([hang], limits=Limits(max_seconds=1000), clock=lambda: now[0])
         self.ended(run, R.OUT_OF_TIME, 1, calls=1)
+
+    def cut_off(self, path, content):
+        """A step that writes one file and is then stopped by the time limit; `self.now` is the clock."""
+        def step(workdir):
+            (workdir / path).write_text(content)
+            self.now += 1000
+            raise ProviderError("no reply within 1000s")
+        return step
+
+    def test_L6c_the_check_decides_after_a_worker_that_the_time_limit_cut_off(self):
+        for path, content, reason, exit_code in (("app.py", "done\n", R.GOAL_MET, 0), ("app.py", "halfway\n", R.OUT_OF_TIME, 1),
+                                                 ("test_app.py", "moved\n", R.PROTECTED_FILE_CHANGED, 3)):
+            with self.subTest(content=content):
+                (self.dir / "app.py").write_text("todo\n")
+                (self.dir / "test_app.py").write_text("the finish line\n")
+                self.now = 0.0
+                run = self.go([self.cut_off(path, content)] * 4, protect=["test_app.py"], limits=Limits(max_seconds=1000), clock=lambda: self.now)
+                self.ended(run, reason, exit_code, calls=1)         # no step more, whatever the check says
+                self.assertEqual((run.folder / "01" / "check.txt").exists(), path == "app.py")      # a moved finish line decides nothing
+                self.assertIn("no reply within 1000s", self.printed)
+                self.assertIn("no reply within 1000s", (run.folder / "01" / "reply.md").read_text())
+
+    def test_L6d_a_worker_that_failed_with_time_left_is_still_a_failure(self):
+        def fails(workdir):
+            (workdir / "app.py").write_text("done\n")
+            raise ProviderError("login expired")
+        run = self.go([fails])
+        self.ended(run, R.PROVIDER_FAILED, 3, calls=1)
+        self.assertFalse((run.folder / "01" / "check.txt").exists())
 
     def test_L7_token_limit(self):
         run = self.go([say(tokens=600)] * 5, limits=Limits(max_tokens=1000))
