@@ -131,6 +131,27 @@ class LoopTest(unittest.TestCase):
         self.assertFalse((run.folder / "01" / "check.txt").exists())
         self.assertIn("test_app.py", self.printed)
 
+    def test_L11b_a_protected_file_changed_by_a_call_that_was_cut_off_is_named(self):
+        now = [0.0]
+
+        def moves(error, seconds):                                  # it moves the finish line, and no reply comes back
+            def step(workdir):
+                (workdir / "test_app.py").write_text("moved\n")
+                now[0] += seconds
+                raise error
+            return step
+        for error, seconds, reason, exit_code in (
+                (ProviderError("no reply within 1000s"), 1000, R.PROTECTED_FILE_CHANGED, 3),
+                (ProviderError("API Error: 500"), 1, R.PROTECTED_FILE_CHANGED, 3),
+                (KeyboardInterrupt(), 1, R.INTERRUPTED, 130)):      # you stopped it: that stays the reason, and a workflow goes by it
+            with self.subTest(error=repr(error)):
+                now[0] = 0.0
+                (self.dir / "test_app.py").write_text("the finish line\n")
+                run = self.go([moves(error, seconds)], protect=["test_app.py"], limits=Limits(max_seconds=1000), clock=lambda: now[0])
+                self.ended(run, reason, exit_code, calls=1)
+                self.assertIn("changed protected paths: test_app.py", self.printed)
+                self.assertIn(str(error), self.printed)             # and why the call ended is still there
+
     def test_L12_check_timeout(self):
         with mock.patch.object(loop, "CHECK_TIMEOUT_S", 0.3):
             hang = f"{PY} -c 'import time; time.sleep(30)' {shlex.quote(str(self.dir))}"

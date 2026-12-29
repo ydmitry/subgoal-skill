@@ -128,6 +128,16 @@ class JudgeLoopTest(unittest.TestCase):
                 self.assertEqual(run.error, "the judge changed protected paths: test_app.py")  # not the worker
                 self.assertIn("GOAL NOT MET (protected_file_changed)", self.printed)
 
+    def test_J5c_a_judge_that_changes_a_protected_path_and_then_fails_is_reported(self):
+        def moves_and_fails(workdir):
+            (workdir / "test_app.py").write_text("snapshot\n")
+            raise ProviderError("login expired")
+        (self.dir / "test_app.py").write_text("the finish line\n")
+        run = self.go([edit("app.py", "done\n")], [moves_and_fails], protect=["test_app.py"])
+        self.ended(run, R.PROTECTED_FILE_CHANGED, 3, worker=1, judge=1)
+        self.assertIn("changed protected paths: test_app.py", self.printed)
+        self.assertIn("the judge failed: login expired", self.printed)
+
     def test_J6_totals_and_report(self):
         run = self.go([edit("app.py", "done\n", tokens=100)], [lambda workdir: Reply("fine\nVERDICT: met", 40, 0.5)])
         self.assertEqual((run.tokens, run.cost_usd, run.judge_calls), (140, 0.5, 1))
