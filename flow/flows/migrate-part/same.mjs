@@ -7,11 +7,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const [cmd, file, ...rest] = process.argv.slice(2), home = import.meta.dirname
-const all = path.join(home, 'recorded.json'), kept = path.join(home, 'held.json')       // beside this script, outside the folder the agents work in
+const [cmd, file, ...rest] = process.argv.slice(2), home = path.join(import.meta.dirname, '../answers')
+const all = path.join(home, 'recorded.json'), kept = path.join(home, 'held.json')       // beside the flow's folder, which `resume --script` replaces, and outside the one the agents work in
 const no = m => { console.log(m); process.exit(1) }, broken = m => { console.log(m); process.exit(2) }
 const read = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch (e) { no(`${f}: ${e.message}`) } }
-const write = (f, list) => fs.writeFileSync(f, JSON.stringify(list, null, 1) + '\n')
+const write = (f, list) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(list, null, 1) + '\n') }
 const short = (x, n = 90) => { const s = typeof x === 'string' ? x : JSON.stringify(x) ?? 'nothing'; return JSON.stringify(s.length > n ? `${s.slice(0, n)}…` : s) }
 const bare = ({ answer, ...c }) => c
 
@@ -78,8 +78,9 @@ if (cmd === 'try') {
   for (const f of old) { const p = path.resolve(copy, f); if (p.startsWith(copy + path.sep)) fs.rmSync(p, { recursive: true, force: true }) }
   const names = new Set(seen.map(c => c.name)), unseen = held().filter(c => !names.has(c.name)), bad = wrong(build, command, [...seen, ...unseen], copy)
   const missed = unseen.filter(c => bad.some(b => b.startsWith(`${c.name}\n`))).length
-  console.log(`without the old code: ${seen.length - (bad.length - missed)} of ${seen.length} cases the builder saw, ${unseen.length - missed} of ${unseen.length} held back`)
+  if (!fs.existsSync(kept)) broken(`the cases that were held back are gone (${kept}), so nothing shows what the new code does with cases it never saw. Send feedback on the item "cases" and ask for more: some of them are held back again`)
+  console.log(`without the old code: ${seen.length - (bad.length - missed)} of ${seen.length} cases the builder saw, ${unseen.length ? `${unseen.length - missed} of ${unseen.length}` : 'none'} held back`)
   if (bad.length) no(bad.slice(0, 8).join('\n'))
 } else if (cmd === 'keep') {                                             // the whole list stays beside the new code: a test that knows neither language
-  write(file, read(all)); fs.rmSync(kept, { force: true }); console.log(`${read(file).length} cases with their answers are in ${file}`)
+  write(file, read(all)); write(kept, []); console.log(`${read(file).length} cases with their answers are in ${file}`)
 } else broken(`no command ${cmd}`)
