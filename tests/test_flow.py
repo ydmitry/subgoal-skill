@@ -357,6 +357,39 @@ class Resume(FlowCase):
         self.flow("resume", self.out["run"], "--answer", "y")
         self.is_(("done", False, 1), "status", "value", "agents")
 
+    LOOK = "const c = await check('test ! -e part'); if (!c.ok) throw new Error('part is there before the work')\n"
+
+    def test_R7b_a_limit_cuts_the_agent_and_the_look_before_it_is_not_repeated_on_its_half_work(self):
+        self.claude("write('part', '1'); down('You have hit your usage limit')")
+        self.run_script(self.LOOK + "return await agent('x')")
+        self.is_(("stopped",), "status")
+        self.claude("text = 'went on' if 'cut off' in P else 'afresh'")
+        self.flow("resume", self.out["run"])
+        self.is_(("done", "went on"), "status", "value")
+
+    def test_R7c_nor_after_a_kill(self):
+        rid = self.killed(self.LOOK + "return await agent('x')", """
+            if not Path('part').exists(): write('part', '1'); write(here / 'at', ''); time.sleep(6)
+            text = 'went on' if 'cut off' in P else 'afresh'""", whole=True)
+        self.flow("resume", rid)
+        self.is_(("done", "went on"), "status", "value")
+
+    def test_R7d_nor_on_a_patch_that_went_in_as_the_runtime_died(self):
+        body = "const r = await agent('n', { isolation: 'worktree' }); const c = await check('test $(cat n) = 0'); if (c.ok) await apply(r.patch); return c.ok"
+        rid = self.crash_in_git("*/wt\\ apply\\ *", body, "write('n', '9')")
+        self.flow("resume", rid)
+        self.is_(("done", True, 1), "status", "value", "agents")
+        self.assertEqual(self.tree("n"), "9")
+
+    def test_R7e_it_is_repeated_when_nothing_went_to_work_in_the_run_s_own_files(self):
+        self.claude("down('Connection error')")
+        for options, *flags in (("{ isolation: 'worktree' }",), ("{}", "--max-agents", "0")):
+            self.run_script(self.LOOK + f"return await agent('x', {options})", None, *flags)
+            self.is_(("stopped",), "status")
+            (self.top / "data/subgoal/flow/runs" / self.out["run"] / "wt" / "part").write_text("by hand")
+            self.flow("resume", self.out["run"])
+            self.is_(("error", "part is there before the work"), "status", "reason")
+
     def test_R8_ctrl_c_ends_the_agents_and_a_resume_goes_on(self):
         self.claude("if not Path('part').exists(): write('part', '1'); write(here / 'at', ''); time.sleep(30)")
         child = subprocess.Popen(["node", FLOW, "run", self.script("await agent('x'); return 1"), "--dir", self.repo], env=self.env(),
