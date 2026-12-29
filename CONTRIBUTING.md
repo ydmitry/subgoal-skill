@@ -44,17 +44,18 @@ every stop reason to the tests that reach it. The provider tests parse recorded 
 from [`tests/fixtures`](tests/fixtures), and the opencode tests start a fake `opencode`
 program: a small script that records how it was called and plays back those outputs.
 
-Two optional test files, one per opencode major version, run the real opencode binary against a scripted local model, never a real
+Three optional test files, one for Claude Code and one per opencode major version, run the real program against a scripted local model, never a real
 one, to show that the worker edits inside the folder only and that the judge is offered no edit
 tool yet can run a command:
 
 ```bash
+SUBGOAL_TEST_CLAUDE=/path/to/claude python3 -m unittest discover -s tests -p test_claude_real.py
 SUBGOAL_TEST_OPENCODE=/path/to/opencode1 python3 -m unittest discover -s tests -p test_opencode_real.py
 SUBGOAL_TEST_OPENCODE2=/path/to/opencode2 python3 -m unittest discover -s tests -p test_opencode2_real.py
 ```
 
-It gives the binary a clean environment and a throwaway home whose only model provider is a
-local server on 127.0.0.1 that plays a script. It is skipped when the variable is not set.
+Each gives the program a clean environment and a throwaway home whose only model provider is a
+local server on 127.0.0.1 that plays a script, and is skipped when its variable is not set.
 
 ## The size rule
 
