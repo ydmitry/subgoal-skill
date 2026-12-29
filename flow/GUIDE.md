@@ -26,7 +26,7 @@ Save it in the repository as `.flows/<name>/`, or for every repository in `~/.co
 
 Before the first run of a new script, show the user the script, the number of agents it may start and the model, and get a yes. Run it as a background command.
 
-**It never touches the checkout:** it starts from the last commit, in a worktree of its own. Only the workflow's own folder is read as it is, committed or not.
+**It leaves the checkout alone, except for the folders you `--link`:** it starts from the last commit, in a worktree of its own. A linked folder is shared, not copied, so what an agent or a command writes, installs or deletes in it happens to your own: `npm ci` in a worktree empties your `node_modules`. The workflow's own folder is read as it is, committed or not.
 
 ## Read the result
 

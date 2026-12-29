@@ -32,9 +32,9 @@ class MigratePart(test_flow.FlowCase):
     def env(self):
         return super().env() | {"PYTHONDONTWRITEBYTECODE": "1"}
 
-    def start(self, act, **args):
+    def start(self, act, *more, **args):
         self.claude(test_flow.textwrap.dedent(AGENTS) + test_flow.textwrap.dedent(act))
-        return self.flow("run", "migrate-part", "--dir", self.repo, "--args", json.dumps(ARGS | args))
+        return self.flow("run", "migrate-part", "--dir", self.repo, "--args", json.dumps(ARGS | args), *more)
 
     def yes(self):
         return self.flow("resume", self.out["run"], "--answer", "yes")
@@ -70,6 +70,29 @@ class MigratePart(test_flow.FlowCase):
         self.assertFalse(self.out["value"]["ok"])
         self.assertRegex(self.out["value"]["result"], r"^without the old code: 0 of")
         self.assertIn("greet", self.tree("old/greet.py"))                           # only the copy lost it
+
+    def test_G3b_old_code_in_a_linked_folder_is_left_out_of_the_copy_and_stays_in_the_checkout(self):
+        mine = {"legacy/deep/greet.py": OLD, "legacy/deep/words.py": "HI = 'Hi '\n"}
+        (self.repo / "legacy/deep").mkdir(parents=True)
+        for name, text in (mine | {"ask.py": ASK.replace("'old'", "'legacy/deep'"), ".gitignore": "__pycache__/\nlegacy/\n"}).items():
+            (self.repo / name).write_text(text)
+        self.git("commit", "-qam", "legacy")
+        for new, ok, said in (("from words import HI\\ndef hello(name): return HI + name.strip().title() if name else 'Who?'", True, r"^without the old code: (\d+) of \1 .*, (\d+) of \2 held"),
+                              ("from greet import greet as hello", False, r"^without the old code: 0 of (?s:.*)No module named 'greet'")):
+            with self.subTest(new):
+                self.start(f"if first: cases(*NAMES)\nelse: write('new/hello.py', \"import sys\\nsys.path.insert(0, 'legacy/deep')\\n{new}\\n\")",
+                           "--link", "legacy", old=["legacy/deep/greet.py"])
+                self.yes()
+                self.assertEqual(self.out["value"]["ok"], ok, self.out)
+                self.assertRegex(self.out["value"]["result"], said)                 # what lies beside the old code is still there for the new
+                self.assertEqual({name: (self.repo / name).read_text() for name in mine if (self.repo / name).exists()}, mine)
+
+    def test_G3c_old_code_outside_the_repository_stops_it_before_any_agent(self):
+        for path in (str(self.repo / "old/greet.py"), "../old/greet.py"):
+            with self.subTest(path):
+                self.start("cases(*NAMES)", old=[path])
+                self.is_(("error", 0), "status", "agents")
+                self.assertIn(path, self.out["reason"])
 
     def test_G4_cases_that_prove_nothing_are_refused(self):
         for act, why in (("cases(*NAMES[:3])", "3 cases, at least 9"), ("cases(*['ann', ' ann'] + ['ANN' + ' ' * i for i in range(9)])", "every case gets the same answer"),
