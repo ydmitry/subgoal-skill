@@ -20,7 +20,7 @@ Save it in the repository as `.flows/<name>/`, or for every repository in `~/.co
 | `FLOW resume RUN` | goes on after a crash, an outage, a usage limit or a limit of its own. Finished agents are not paid for again. `--answer "..."` answers its question, `--script NAME` takes an edited script |
 | `FLOW items RUN` | the finished items and how each ended |
 | `FLOW feedback RUN ITEM "the user's words"` | follows up that one item and goes on with the script from there. Items that ran beside it keep their results. While the run is still going, the feedback waits until its script ends |
-| `FLOW clean RUN` | removes the run's worktrees (they show in `git worktree list` until then) and its records. Offer it once the user has the change |
+| `FLOW clean RUN` | stops the run's agents that are still at work, then removes its worktrees (they show in `git worktree list` until then) and its records. Offer it once the user has the change |
 
 `feedback` keeps the run's model and limits. Flags typed after the words go to that one agent, such as `--check "..."` to have the feedback itself tested.
 
@@ -39,6 +39,7 @@ It prints one JSON line at the end.
 | `patch` | everything the run changed. Show it to the user, then `git apply` it. Commit it before the next run, or that run does the work again |
 | `new_patch` | after a `resume` or `feedback`: only what came since the run was last `done`. Apply this one when you applied `patch` then |
 | `followed` | the items that got feedback. `tested` is `check`, `judge` (an opinion) or `no`: with `no`, read that change yourself. `applied: false` means its change is not in the run: the script or a conflict kept it out, and `patch` there names it |
+| `at_work` | the items whose agents go on although the run has ended, because another branch asked or stopped it. `resume` waits for them and takes what they did; `clean` stops them |
 | `agents`, `tokens`, `cost_usd`, `uncounted` | the bill over every start of this run; `uncounted` agents were cut and gave no number |
 
 The defaults in `~/.config/subgoal/flags` apply to every agent of a workflow too.

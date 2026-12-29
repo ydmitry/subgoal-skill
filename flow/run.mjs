@@ -45,6 +45,7 @@ export async function execute(dir, conf, src, answer, last) {
   const places = path.join(dir, 'reached.json'), reached = new Set(fs.existsSync(places) ? JSON.parse(fs.readFileSync(places, 'utf8')) : [])
   // The items that got feedback since the run was last `done`: what came of it, and the patch to look for in the run
   const told = path.join(dir, 'followed.json'), followed = new Map(fs.existsSync(told) ? JSON.parse(fs.readFileSync(told, 'utf8')) : [])
+  const named = new Map()                       // the calls of this start, and the names of their items
   let started = 0
   const charge = () => {
     interrupted()
@@ -90,7 +91,7 @@ export async function execute(dir, conf, src, answer, last) {
       const base = settle(conf.tree, conf.link); addTree(conf.repo, call.tree, base, conf.link); fs.writeFileSync(call.file('base'), base)
     }
     const ask = goal + (o.schema ? `\n\nEnd your reply with one \`\`\`json block that fits this JSON Schema:\n${JSON.stringify(o.schema)}` : '')
-    fs.writeFileSync(call.file('goal.md'), ask)
+    fs.writeFileSync(call.file('goal.md'), ask); named.set(call, label(goal, o))
     const all = { ...conf.defaults, ...o }, argv = ['--goal-file', call.file('goal.md')]
     if ((all.provider ?? 'claude-code') !== 'claude-code') { delete all.allow; delete all.onlyAllow }     // the other tools may run any command already
     for (const [k, flag] of Object.entries(FLAGS)) for (const v of [all[k]].flat()) if (v !== undefined && v !== null && v !== false)
@@ -185,9 +186,10 @@ export async function execute(dir, conf, src, answer, last) {
   if (last) fs.writeFileSync(path.join(dir, 'new.patch'), diff(conf.tree, last, conf.link))     // for someone who took the patch then
   // The bill of every start of this run. uncounted: agents that were cut or gave no number; they cost tokens too
   const all = (fs.existsSync(calls) ? fs.readdirSync(calls) : []).flatMap(c => new Call(path.join(calls, c)).records()).filter(r => r.steps), sum = k => all.reduce((n, r) => n + (r[k] ?? 0), 0)
+  const now = processes(), busy = stopping.now ? [] : [...named].filter(([call]) => call.working(now)).map(([, name]) => name)      // of other branches: they go on
   end = { run: rid, ...end, agents: all.length, tokens: sum('tokens'), cost_usd: Math.round(sum('cost_usd') * 1e4) / 1e4, uncounted: all.filter(r => r.tokens === null).length,
     seconds: Math.round((Date.now() - t0) / 1000), patch, new_patch: last ? path.join(dir, 'new.patch') : undefined,
-    followed: followed.size ? report() : undefined, waiting: inbox(dir).length || undefined }
+    followed: followed.size ? report() : undefined, waiting: inbox(dir).length || undefined, at_work: busy.length ? busy : undefined }
   fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify(end, null, 1))
   return end
 }
