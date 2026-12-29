@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { Call, addTree, applyOnce, diff, isIn, processes, settle, unlock } from './calls.mjs'
+import { Call, addTree, applyOnce, diff, isIn, processes, settle, unlock, usual } from './calls.mjs'
 import { Stop, append, journal, parallel, pipeline, read, root } from './journal.mjs'
 import { logbook } from './logbook.mjs'
 
@@ -92,7 +92,11 @@ export async function execute(dir, conf, src, answer, last) {
     const ask = goal + (o.schema ? `\n\nEnd your reply with one \`\`\`json block that fits this JSON Schema:\n${JSON.stringify(o.schema)}` : '')
     fs.writeFileSync(call.file('goal.md'), ask)
     const all = { ...conf.defaults, ...o }, argv = ['--goal-file', call.file('goal.md')]
-    if ((all.provider ?? 'claude-code') !== 'claude-code') { delete all.allow; delete all.onlyAllow }     // the other tools may run any command already
+    const tool = all.allow || all.onlyAllow ? all.provider ?? usual() : 'claude-code'
+    if (tool !== 'claude-code') {                       // the other tools may run any command already
+      if (![all.allow].flat().includes('Bash')) say(`${label(goal, o)}: ${tool} takes no Claude Code rules, so \`allow\` limits nothing there`)
+      delete all.allow; delete all.onlyAllow
+    }
     for (const [k, flag] of Object.entries(FLAGS)) for (const v of [all[k]].flat()) if (v !== undefined && v !== null && v !== false)
       argv.push(v === true ? flag : `${flag}=${k === 'check' ? here(v) : v}`)
     say(`${label(goal, o)}: started`)

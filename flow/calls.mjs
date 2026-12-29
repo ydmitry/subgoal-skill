@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url'
 import { Stop } from './journal.mjs'
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')    // where `python3 -m subgoal` is found
+// The tool of an agent when nobody typed one: the user's defaults file may name it. Subgoal's own parser is asked, so that both
+// read that file the same way. When it refuses the file, the agent is refused as well, and says why.
+const ASK = 'from subgoal.cli import parse_args; print(parse_args(["--dir", ".", "--goal", "-"]).provider)'
+export const usual = () => { try { return execFileSync('python3', ['-c', ASK], { cwd: PACKAGE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return 'claude-code' } }
 // A provider error that is not the agent's fault: the run stops, and a resume goes on. Any other one fails that call alone.
 const DOWN = /limit|overloaded|connect|network|ECONN|ENOTFOUND|ETIMEDOUT|fetch failed|\b(429|5\d\d)\b|log ?in|auth|api key|not found: is/i
 const CUT = 'The session before this one was cut off before it finished. Its unfinished work is in the folder: look at it, then finish the goal.'
