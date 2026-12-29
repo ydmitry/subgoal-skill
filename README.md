@@ -159,8 +159,8 @@ every file, and [`test-first`](flow/flows/test-first) turns a bug report into a 
 
 Which to use (my evaluations behind each choice are in the bullets below):
 - **A command can tell** (tests, a build, a script): `--check CMD`. With the default provider the worker may then run
-  only that command and simple file commands, plus the Claude Code permission rules you add with `--allow`, such as
-  `--allow 'Bash(pytest:*)'`.
+  only that command and simple file commands, plus the Claude Code permission rules you add with `--allow`, one rule
+  each, such as `--allow 'Bash(pytest:*)'`.
 - **Code with no test to aim at:** no flag (one step); then run the tests and read the diff yourself. A
   test that a session writes for you needs your reading and approval before a `--check` relies on it.
 - **A page or a document:** `--judge` with an Opus judge, and a `--check` first for what a command can tell (for a

@@ -177,7 +177,7 @@ class CliTest(unittest.TestCase):
             (goal, passed_check, _dir, worker), judge = run_loop.call_args.args[:4], run_loop.call_args.kwargs["judge"]
             self.assertEqual((passed_check, worker.edit), (check, True))
             self.assertEqual("--model" in worker.argv and worker.argv[worker.argv.index("--model") + 1], worker_model)
-            self.assertEqual("Bash(true)" in worker.argv, check is not None)    # the allow rule needs --check
+            self.assertEqual("Bash(true)" in fake.allowed(worker.argv), check is not None)    # the allow rule needs --check
             if check is None:
                 self.assertFalse(judge.edit)                                    # no edit tools, may run commands
                 self.assertEqual(judge.argv[judge.argv.index("--model") + 1], judge_model)
@@ -190,7 +190,7 @@ class CliTest(unittest.TestCase):
                 run_loop.return_value.stop_reason = StopReason.GOAL_MET
                 self.assertEqual(self.cli("--dir", str(self.dir), "--goal", "g", *argv)[0], 0)
             worker = run_loop.call_args.args[3]
-            return worker.argv[worker.argv.index("--allowedTools") + 1:], worker.argv
+            return fake.allowed(worker.argv), worker.argv
         self.assertEqual(worker_allows()[0], ["Bash", "Read"])                  # a judge decides: any command, and it may look at its screenshots
         self.assertEqual(worker_allows("--allow", "WebFetch")[0], ["Bash", "Read", "WebFetch"])
         self.assertEqual(worker_allows("--allow", "Bash(ls)", "--only-allow")[0], ["Bash(ls)"])      # no check, and still not any command
