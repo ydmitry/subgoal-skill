@@ -83,7 +83,7 @@ They ship with the skill, run by name in any repository, and are folders to copy
 | Name | What it does | `--args` |
 |---|---|---|
 | `remove-dead-code` | a tool lists what nothing uses, agents remove it, and the list is made again until nothing new comes up. A logbook remembers what has to stay, and why. Each removal is tried with the tests in a copy first, which has no `.git` | `list`, a command that prints one unused thing per line, its file first, such as `uvx vulture src`; `test`, the build and the tests. Optional: `found` (the exit code of `list` when it found some), `most` (per round, 5), `allow` |
-| `fix-files` | one worker for each file until a command passes on it, with a logbook | `files`; `test`, a command with the file as `$1` |
+| `fix-files` | one worker for each file until a command passes on it, with a logbook | `files`; `test`, a command with the file as `$1`. Without `files` it takes every file in the logbook. `value.not_asked` names files that an earlier run left open and this one was not given |
 | `test-first` | one agent writes a test that fails because of the bug, the user says yes to it, another fixes the code | `bug`, in words; `test`, the path of the new test; `run`, the test command, to which that path is added. Optional: `protect` (paths the fixer may not change), `allow` |
 | `whole-fix` | for a small worker model: one agent fixes a bug, then fresh ones look for what the fix misses. A gap counts only with a test that fails and when a referee finds that the report or the documentation asks for it. Then another agent completes the fix. It ends when two hunts in a row add nothing | `issue`, the bug report in full; `run`, the test command, which passes now. Optional: `rounds` (hunts at most, 3), `allow` |
 | `prove-bugs` | agents look for bugs, others prove each one with a failing test, the user chooses, others fix. A fix goes in only when the whole suite passes with it. A place where something turned up is looked at again, until nothing new does. A logbook keeps what was found, proved and set aside, so a later run looks further | `look`, a list of places in words; `test`, the path of a new test with `{id}` in it; `run`, as above. Optional: `most` (proved bugs per place, 3), `looks` (at one place at most, 3), `protect`, `allow` |
@@ -163,7 +163,7 @@ Design it in `<book>.logbook.md`, with the table as one fenced `sql` block that 
 | `<stage>_attempts INTEGER NOT NULL DEFAULT 0` | the script, when it hands the row out |
 | `<stage>_verified TEXT` | the script: `pass` or `fail`, from the command |
 
-Every other column must accept NULL, because an agent may add a row with an id alone. The table is kept for this flow and this repository, and lives on between runs.
+Every other column must accept NULL, because an agent may add a row with an id alone. The table is kept for this flow and this repository, and lives on between runs, so it also holds the rows of earlier ones. **A flow that is given a list opens it with `logbook('files', { only: args.files })`:** every call then sees those rows and the ones that agents add from then on, and leaves the others as they are.
 
 ## The calls of a logbook
 

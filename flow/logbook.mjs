@@ -25,7 +25,9 @@ export async function record(file, verb, args) {
   const db = await open(file), table = tableOf(db)
   if (verb === 'add') {
     const own = args.slice(1).map(x => x.split(/=(.*)/s)).filter(([k, v]) => v !== undefined && !/_(status|note|attempts|verified)$/.test(k))
-    return insert(db, { id: args[0], ...Object.fromEntries(own) }) ? `added ${args[0]}` : `${args[0]} is there already`
+    if (insert(db, { id: args[0], ...Object.fromEntries(own) })) return `added ${args[0]}`
+    db.prepare(`UPDATE ${table} SET rowid = (SELECT max(rowid) FROM ${table}) + 1 WHERE id=?`).run(args[0])       // to the end, where the rows of this run are: see `only`
+    return `${args[0]} is there already`
   }
   const [stage, id, said, ...text] = args
   if (!['done', 'skip'].includes(said) || !text.join(' ').trim()) throw new Error('usage: note NAME STAGE ID done|skip "the evidence, or the reason"')
@@ -35,7 +37,8 @@ export async function record(file, verb, args) {
 }
 
 // The script's side. step: the journal; command: runs one in the run's files; work: subgoal(); tool: what agents call.
-export async function logbook(name, design, { books, step, command, work, tool, say }) {
+// only: the ids this run is about. It then sees those rows and the ones that agents add from now on, and no row of an earlier run.
+export async function logbook(name, design, { books, step, command, work, tool, say }, { only } = {}) {
   const sql = design.match(/```sql\s*\n(CREATE TABLE[\s\S]*?)```/)?.[1]
   if (!sql) throw new Error(`${name}.logbook.md has no \`\`\`sql block with its CREATE TABLE`)
   fs.mkdirSync(books, { recursive: true })
@@ -43,8 +46,9 @@ export async function logbook(name, design, { books, step, command, work, tool, 
   if (!tableOf(db)) db.exec(sql)
   const table = tableOf(db), has = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name)), seen = new Set()
   const stage = s => { for (const c of ['status', 'note', 'attempts', 'verified']) if (!has.has(`${column(s)}_${c}`)) throw new Error(`${name}: the table has no ${s}_${c}`); return s }
+  const from = only ? await step('book.from', [name, only], async () => db.prepare(`SELECT max(rowid) n FROM ${table}`).get().n ?? 0) : 0
   const rows = () => {
-    const all = db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(r => ({ ...r })), ids = new Set(all.map(r => r.id))
+    const all = db.prepare(`SELECT * FROM ${table} WHERE rowid > ? OR id IN (SELECT value FROM json_each(?)) ORDER BY rowid`).all(from, JSON.stringify(only ?? [])).map(r => ({ ...r })), ids = new Set(all.map(r => r.id))
     for (const id of seen) if (!ids.has(id)) throw new Stop('stopped', `row ${id} was deleted from the logbook ${name}`)
     ids.forEach(id => seen.add(id))
     return all

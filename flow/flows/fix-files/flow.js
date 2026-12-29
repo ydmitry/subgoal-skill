@@ -1,5 +1,6 @@
 export const meta = { name: 'fix-files', description: 'One worker per open row of a logbook, until a command passes on every row' }
-const files = await logbook('files')
+// args: test (a command with the file as $1), files (a list; without it, every file in the logbook)
+const files = await logbook('files', { only: args.files })
 await files.add((args.files ?? []).map(id => ({ id })))
 
 let now = await files.verify('fix', args.test)
@@ -13,4 +14,5 @@ for (let pass = 1; pass <= 3; pass++) {
   for (const [i, r] of done.entries()) if (r && !(await apply(r.patch)).ok) not_applied.push(open[i].id)
   now = await files.verify('fix', args.test)
 }
-return { ...now, not_applied }
+const mine = [...now.passed, ...now.failing, ...now.skipped], open = await (await logbook('files')).open('fix')
+return { ...now, not_applied, not_asked: open.map(r => r.id).filter(id => !mine.includes(id)) }       // not_asked: left open by an earlier run, and not on the list of this one

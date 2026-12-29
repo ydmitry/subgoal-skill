@@ -169,7 +169,7 @@ export async function execute(dir, conf, src, answer, last) {
     await tidy()
     await takeFeedback()
     step = journal(file, spent, unseen, reached)
-    const book = name => logbook(name, beside(`${name}.logbook.md`), { books, step, command, work: start('subgoal'), tool, say })
+    const book = (name, o) => logbook(name, beside(`${name}.logbook.md`), { books, step, command, work: start('subgoal'), tool, say }, o)
     const value = await root(() => compile(src)(start('subgoal'), start('agent'), check, apply, parallel(say), pipeline(say), t => say(`== ${t}`), say, ask, md, book,
       conf.args, { total: null, spent: () => spent.tokens, remaining: () => Infinity }, FlowDate, FlowMath))
     for (const { at, input: [name], value: was, run } of unseen.values()) if (was.passed) {     // paid work came after this look: is it still true?
