@@ -96,15 +96,16 @@ export async function execute(dir, conf, src, answer, last) {
     for (const [k, flag] of Object.entries(FLAGS)) for (const v of [all[k]].flat()) if (v !== undefined && v !== null && v !== false)
       argv.push(v === true ? flag : `${flag}=${k === 'check' ? here(v) : v}`)
     say(`${label(goal, o)}: started`)
-    const kept = () => fs.writeFileSync(call.file('used'), '')
+    const kept = () => fs.writeFileSync(call.file('used'), ''), inside = isolated ? hooks : { ...hooks, charge() { charge(); begun(kind, label(goal, o)) } }
     try {
-      const value = await shape(kind, call, await call.drive(argv, 0, hooks), o)
+      const value = await shape(kind, call, await call.drive(argv, 0, inside), o)
       say(`${label(goal, o)}: ${value?.reason ?? 'done'}`)
       Object.assign(slip, { tokens: call.tokens(), name: path.basename(call.dir), opts: o, kept })
       return value
     } catch (e) { if (!(e instanceof Stop)) kept(); throw e }                   // it failed for a reason of its own: a resume starts it afresh
   }), { label: label(goal, o) })
   const label = (goal, o) => o.label ?? goal.trim().split('\n')[0].slice(0, 60)
+  const begun = (kind, what) => append(file, { kind, begun: what })             // it goes to work in the run's own files now: journal.mjs says why that is a line
 
   // ---- feedback on a finished item: its own subgoal is followed up, and the new result is a newer line for the same step
   async function takeFeedback() {
@@ -145,7 +146,7 @@ export async function execute(dir, conf, src, answer, last) {
       say(`exit ${code}: ${cmd.trim().split('\n')[0]} ${argv.join(' ')}`.trim()); done({ ok: code === 0, code, tail: out.slice(-4000) }) })
   })
   const check = (cmd, { argv = [], minutes } = {}) => step('check', [cmd, argv], () => command(cmd, argv.map(String), minutes), { same: (a, b) => a.code === b.code })
-  const apply = patch => step('apply', [patch ? path.relative(calls, patch) : ''], async () => patch ? applyOnce(conf.tree, patch) : { ok: true, tail: '' })
+  const apply = patch => step('apply', [patch ? path.relative(calls, patch) : ''], async () => { if (patch) begun('apply', patch); return patch ? applyOnce(conf.tree, patch) : { ok: true, tail: '' } })
   const beside = name => {
     const home = path.join(dir, 'flow'), p = path.resolve(home, name)
     if (!p.startsWith(home + path.sep) || !fs.existsSync(p)) throw new Stop('stopped', `${name} is not in the flow's folder`)

@@ -70,6 +70,22 @@ class TestFirst(test_flow.FlowCase):
         self.assertEqual((self.out["value"]["ok"], self.out["value"]["stage"]), (False, "test"))
         self.assertIn("calc.py", self.calls()[1]["prompt"])                         # the next step is told what to put back
 
+    def test_E4b_a_usage_limit_cuts_either_agent_and_a_resume_goes_on(self):
+        act = "write('test_bug.py', ADDS) if first else write('calc.py', FIXED)\n"
+        cut, over = act + "down('You have hit your usage limit')", test_flow.textwrap.dedent(AGENTS) + act
+        self.start(cut)
+        self.is_(("stopped",), "status")
+        self.claude(over)
+        self.flow("resume", self.out["run"])                                        # the suite fails by now, as it should
+        self.is_(("needs_human", 2), "status", "agents")
+        self.claude(test_flow.textwrap.dedent(AGENTS) + cut)
+        self.flow("resume", self.out["run"], "--answer", "yes")
+        self.is_(("stopped",), "status")
+        self.claude(over)
+        self.flow("resume", self.out["run"])                                        # the new test passes by now: no reason to ask again
+        self.is_(("done", 4), "status", "agents")
+        self.assertTrue(self.out["value"]["ok"], self.out)
+
     def test_E5_the_question_says_when_the_test_itself_looks_broken(self):
         self.start("write('test_bug.py', 'import nothing_here\\n')")
         self.is_(("needs_human",), "status")
