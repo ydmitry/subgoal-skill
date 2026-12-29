@@ -142,6 +142,25 @@ class Calls(FlowCase):
         self.is_(([True, False],), "value")
         self.assertNotIn("<<<<", self.tree("a"))
 
+    def test_W4b_the_user_s_git_settings_leave_the_patches_alone(self):
+        """Each of these alone makes a patch that git refuses, or one that says something else. All at once: the first one that gets through fails this."""
+        plain, tool = self.env(), self.top / "tool"
+        tool.write_text('#!/bin/sh\necho "$1 --- 1/1 --- Text"\n')                  # such as difftastic: nothing that git could apply
+        tool.chmod(0o755)
+        (self.repo / ".git/info/attributes").write_text("a diff=mine\n")
+        for key, value in {"diff.noprefix": "true", "diff.srcPrefix": "x/y/", "diff.context": "0", "color.ui": "always", "color.diff": "always", "diff.external": tool,
+                           "diff.mine.command": tool, "diff.mine.textconv": "tr a-z A-Z <", "apply.whitespace": "fix"}.items():
+            self.git("config", key, value)
+        self.env = lambda: plain | {"GIT_EXTERNAL_DIFF": str(tool), "GIT_DIFF_OPTS": "--unified=0"}
+        (self.repo / "a").write_text("1\n2\n3\n")
+        self.git("commit", "-qam", "lines")
+        self.claude("write('a', '1\\ntwo  \\n3\\n')")
+        self.run_script("const r = await agent('x', { isolation: 'worktree' }); return await apply(r.patch)")
+        self.is_(("done", {"ok": True, "tail": ""}), "status", "value")
+        self.assertEqual(self.tree("a"), "1\ntwo  \n3\n")                            # the spaces too
+        self.git("apply", "--whitespace=nowarn", self.out["patch"])                 # the run's own patch is of use to the user
+        self.assertEqual((self.repo / "a").read_text(), "1\ntwo  \n3\n")
+
     def test_W5_a_second_pass_starts_from_the_first(self):
         self.claude("write('n', str(int(Path('n').read_text()) + 1))")
         self.run_script("for (let i = 0; i < 3; i++) { const r = await agent('up', { isolation: 'worktree' }); await apply(r.patch) } return 1")
