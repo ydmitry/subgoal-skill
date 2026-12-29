@@ -1,5 +1,6 @@
 """flow/flows/migrate-part: cases, the old code's recorded answers, the user's yes, the new code, and cases it never saw. The harness is that of test_flow.py."""
 import json
+import shutil
 import unittest
 from pathlib import Path
 
@@ -63,6 +64,39 @@ class MigratePart(test_flow.FlowCase):
         self.assertEqual((value["ok"], value["stage"]), (False, "done"), self.out)
         self.assertRegex(value["result"], r"(\d+) of \1 cases the builder saw, 0 of \d+ held back")
         self.assertRegex(value["result"], r'new   "\?')                             # and it says what differs
+
+    def test_G10_an_edit_of_the_script_leaves_the_cases_that_were_held(self):
+        self.start("""
+            if first: cases(*NAMES)
+            elif 'FEEDBACK' in P: write('new/hello.py', GOOD)
+            elif 'READ IT FIRST' in P: write('new/hello.py', BY_HEART)""")
+        self.yes()
+        self.assertEqual(self.out["value"]["stage"], "rebuild", self.out)           # nothing was built, so the user edits the instructions
+        folder = self.repo / ".flows" / "migrate-part"
+        shutil.copytree(test_flow.FLOW.parent / "flows" / "migrate-part", folder)
+        (folder / "build.md").write_text((folder / "build.md").read_text() + "\nREAD IT FIRST\n")
+        self.flow("resume", self.out["run"], "--script", "migrate-part")
+        self.assertFalse(self.out["value"]["ok"], self.out)
+        self.assertRegex(self.out["value"]["result"], r"(\d+) of \1 cases the builder saw, 0 of [1-9]\d* held back")
+        self.flow("feedback", self.out["run"], "rebuild", "follow the old code")
+        self.assertTrue(self.out["value"]["ok"], self.out)
+        self.assertEqual(len(self.cases()), 10)                                     # every case that was approved is in the test that stays
+
+    def test_G11_new_code_is_not_passed_when_the_held_cases_are_gone(self):
+        self.start("if first: cases(*NAMES)\nelse: write('new/hello.py', BY_HEART); next((here / 'data').rglob('held.json')).unlink()")
+        self.yes()
+        self.is_(("error", 1), "status", "exit")
+        self.assertRegex(self.out["reason"], "held back are gone")
+
+    def test_G12_after_a_pass_every_case_is_the_builder_s_and_the_result_says_so(self):
+        self.start("if first: cases(*NAMES)\nelse: write('new/hello.py', GOOD + '#' * ('FEEDBACK' in P))")
+        self.yes()
+        was = self.out["value"]
+        self.flow("resume", self.out["run"])                                        # nothing left to do
+        self.is_(("done", 2, was), "status", "agents", "value")
+        self.flow("feedback", self.out["run"], "rebuild", "add a comment", "--protect", "new/cases.json")
+        self.assertTrue(self.out["value"]["ok"], self.out)
+        self.assertIn("10 of 10 cases the builder saw, none held back", self.out["value"]["result"])
 
     def test_G3_new_code_that_calls_the_old_does_not_pass(self):
         self.start("if first: cases(*NAMES)\nelse: write('new/hello.py', \"import sys\\nsys.path.insert(0, 'old')\\nfrom greet import greet as hello\\n\")")
