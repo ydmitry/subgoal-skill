@@ -1,6 +1,7 @@
 """The command line: dry run, argument guards, and the size budget of the core."""
 import io
 import os
+import pty
 import shutil
 import signal
 import subprocess
@@ -214,6 +215,40 @@ class CliTest(unittest.TestCase):
         self.assertRaises(ProcessLookupError, os.killpg, group, 0)       # nothing the check started is left running
         self.assertEqual(loop.returncode, StopReason.INTERRUPTED.exit_code)
         self.assertIn("interrupted", out)
+
+    def test_X9b_so_does_a_closed_terminal_and_a_second_hangup_changes_nothing(self):
+        """Closing a terminal sends SIGHUP. zsh sends its job one more, which must not cut the stop of an agent that is slow to end."""
+        slow = "trap 'echo > asked' TERM; echo $$ > group.pid; while :; do sleep 0.1; done"
+        code = "from subgoal import cli, process; process.GRACE_S = 1; raise SystemExit(cli.main())"
+        loop, terminal = pty.fork()
+        if loop == 0:
+            os.chdir(CORE.parent)
+            os.execv(sys.executable, [sys.executable, "-c", code, "--dir", str(self.dir), "--goal", "Wait.", "--check", slow])
+        group = int(self.wait_for("group.pid"))
+        self.addCleanup(subprocess.run, ["kill", "-KILL", f"-{group}"], stderr=subprocess.DEVNULL)
+        os.close(terminal)
+        if self.wait_for("asked"):
+            os.kill(loop, signal.SIGHUP)
+        os.waitpid(loop, 0)
+        self.assertRaises(ProcessLookupError, os.killpg, group, 0)       # nothing the check started is left running
+        folder = next(self.records.iterdir())                            # nobody can read the terminal now: the record says how it ended
+        self.assertIn('"stop_reason": "interrupted"', (folder / "run.json").read_text())
+        self.assertIn("GOAL NOT MET (interrupted)", (folder / "report.md").read_text())
+
+    def test_X9c_under_nohup_the_run_outlives_its_terminal(self):
+        loop = subprocess.Popen(["nohup", sys.executable, "-m", "subgoal", "--dir", str(self.dir), "--goal", "Wait.",
+                                 "--check", "echo > at; sleep 0.5"], cwd=CORE.parent, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.wait_for("at")
+        loop.send_signal(signal.SIGHUP)
+        self.assertIn("CHECK ALREADY PASSES", loop.communicate(timeout=30)[0])
+
+    def wait_for(self, name):
+        """What the check wrote into this file of the folder; "" when nothing came in ten seconds."""
+        for _ in range(200):
+            if (self.dir / name).exists() and (text := (self.dir / name).read_text()):
+                return text
+            time.sleep(0.05)
+        return ""
 
     def test_X20_defaults_come_from_the_flags_file(self):
         flags = Path(os.environ["XDG_CONFIG_HOME"], "subgoal", "flags")

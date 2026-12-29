@@ -447,7 +447,7 @@ Every run ends with exactly one named stop reason and an exit code:
 | `out_of_tokens` | The `--max-tokens` limit was reached. | 1 |
 | `provider_failed` | The agent tool was missing, failed, or returned unreadable output. | 3 |
 | `protected_file_changed` | The worker changed a `--protect` path (nothing is checked), or a command the judge ran did (its verdict does not count). | 3 |
-| `interrupted` | You pressed Ctrl+C, or the loop got SIGTERM (`kill`, a supervisor's timeout); the running agent or check is stopped too. | 130 |
+| `interrupted` | You pressed Ctrl+C or closed the terminal (under `nohup` the run goes on), or the loop got SIGTERM (`kill`, a supervisor's timeout); the running agent or check is stopped too. | 130 |
 | (bad arguments) | Usage error. No run folder is created. | 2 |
 
 The protected paths are compared after a call that failed or ran out of time too: if one changed, the run ends as
