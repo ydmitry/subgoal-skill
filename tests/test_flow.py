@@ -122,6 +122,15 @@ class Calls(FlowCase):
         self.is_(("done", [False, "out_of_iterations"]), "status", "value")
         self.assertEqual(len(self.calls()), 2)
 
+    def test_W2b_a_command_ends_when_it_ends_not_with_a_process_it_leaves(self):
+        left = f"'{sys.executable}', '-c', 'import time; time.sleep(20)', '{self.top}/left'"
+        for session in (False, True):                                               # in the command's group, and a daemon with a session of its own
+            leave = f'{sys.executable} -c "import subprocess; subprocess.Popen([{left}], start_new_session={session})"'
+            self.run_script("const r = await check(args, { minutes: 0.15 }); return [r.code, r.tail]", f"echo up; {leave}; exit 3")
+            self.is_(("done", [3, "up\n"]), "status", "value")
+        self.run_script("return (await check(args)).tail", "echo é; echo late > >(sleep 0.3; cat); printf 'x%.0s' {1..5000}; echo é")
+        self.is_(("x" * 3993 + "é\nlate\n",), "value")
+
     def test_W3_agent_returns_text_or_what_the_schema_asks(self):
         self.claude("text = 'plain' if 'JSON Schema' not in P else 'no json' if 'refused' not in P else '```json\\n{\"n\": 5}\\n```'")
         self.run_script("""

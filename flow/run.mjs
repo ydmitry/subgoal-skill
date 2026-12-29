@@ -139,10 +139,12 @@ export async function execute(dir, conf, src, answer, last) {
     const child = spawn('bash', ['-c', here(cmd), 'check', ...argv], { cwd: conf.tree, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } })
     child.group = true; live.add(child)
     const mark = path.join(dir, `command-${child.pid}`); fs.writeFileSync(mark, '')         // it outlives a runtime that dies: tidy() looks for it
-    let out = '', late = false; child.stdout.on('data', d => { out += d }); child.stderr.on('data', d => { out += d })
+    let out = '', late = false; for (const s of [child.stdout, child.stderr]) s.on('data', d => { out = (out + d).slice(-4000) })
     const timer = setTimeout(() => { late = true; try { process.kill(-child.pid, 'SIGKILL') } catch {} }, minutes * 60_000)
-    child.on('close', code => { clearTimeout(timer); live.delete(child); fs.rmSync(mark, { force: true }); code = late ? 124 : code ?? 127
-      say(`exit ${code}: ${cmd.trim().split('\n')[0]} ${argv.join(' ')}`.trim()); done({ ok: code === 0, code, tail: out.slice(-4000) }) })
+    const whole = new Promise(r => child.on('close', r))                        // its output is, once every process it started has ended too
+    child.on('exit', async code => { clearTimeout(timer); live.delete(child); fs.rmSync(mark, { force: true }); code = late ? 124 : code ?? 127
+      await Promise.race([whole, new Promise(r => setTimeout(r, 1000))])        // a second does for a `> >(tee log)`; a server it leaves holds nobody up
+      say(`exit ${code}: ${cmd.trim().split('\n')[0]} ${argv.join(' ')}`.trim()); done({ ok: code === 0, code, tail: out }) })
   })
   const check = (cmd, { argv = [], minutes } = {}) => step('check', [cmd, argv], () => command(cmd, argv.map(String), minutes), { same: (a, b) => a.code === b.code })
   const apply = patch => step('apply', [patch ? path.relative(calls, patch) : ''], async () => patch ? applyOnce(conf.tree, patch) : { ok: true, tail: '' })

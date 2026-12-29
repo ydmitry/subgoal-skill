@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -159,6 +160,40 @@ class LoopTest(unittest.TestCase):
         self.ended(run, R.OUT_OF_ITERATIONS, 1, calls=1)
         self.assertIn("timed out", (run.folder / "01" / "check.txt").read_text())
         self.assertTrue(gone(str(self.dir)))
+
+    def leaves(self, seconds, session=False):
+        """A command that starts a process which holds its output for so long, and ends."""
+        self.addCleanup(subprocess.run, ["pkill", "-KILL", "-f", f"left {self.dir}"], check=False)
+        sleeper = [sys.executable, "-c", f"import time; time.sleep({seconds})", "left", str(self.dir)]
+        return f"{PY} -c {shlex.quote(f'import subprocess; subprocess.Popen({sleeper!r}, start_new_session={session})')}"
+
+    def test_L12b_a_check_counts_by_its_own_end_not_by_that_of_a_process_it_leaves(self):
+        for session in (False, True):                       # in the group of the check, and a daemon with a session of its own
+            (self.dir / "app.py").write_text("todo\n")
+            with mock.patch.object(loop, "CHECK_TIMEOUT_S", 8), self.subTest(session=session):
+                run = self.go([edit("app.py", "done\n")], check=f"{self.leaves(20, session)}; {CHECK}",
+                              limits=Limits(max_iterations=1))
+                self.ended(run, R.GOAL_MET, 0, calls=1)
+                self.assertEqual(run.last_check.output, "app.py says done\n\n")
+                subprocess.run(["pkill", "-KILL", "-f", f"left {self.dir}"], check=True)     # as under any shell, it goes on until then
+
+    def test_L12c_a_daemon_does_not_hold_a_check_that_is_out_of_time(self):
+        start = time.monotonic()
+        last = loop.run_check(f"echo early; {self.leaves(20, session=True)}; sleep 30", self.dir, 1)
+        self.assertLess(time.monotonic() - start, 12)
+        self.assertEqual((last.exit_code, last.output), (None, "early\n"))
+
+    def test_L12d_the_whole_group_gets_time_to_clean_up(self):
+        (self.dir / "slow.py").write_text("import signal, sys, time\n"
+                                          "def end(*_): time.sleep(0.5); open('cleaned', 'w'); sys.exit()\n"
+                                          "signal.signal(signal.SIGTERM, end); print('up', flush=True); time.sleep(30)")
+        last = loop.run_check(f"{PY} slow.py; true", self.dir, 3)        # the shell is gone at once, its child is not
+        self.assertEqual((last.exit_code, last.output), (None, "up\n"))
+        self.assertTrue((self.dir / "cleaned").exists())
+
+    def test_L12e_the_output_is_whole_and_text(self):
+        check = "bash -c 'printf \"a\\r\\nb\\rc\\xff\\n\" > >(sleep 0.3; cat)'"       # bash does not wait for its `>( )`, such as a tee
+        self.assertEqual(loop.run_check(check, self.dir, 20).output, "a\nb\nc\ufffd\n")
 
     def test_L13_records(self):
         run = self.go([say(), edit("app.py", "done\n")])
