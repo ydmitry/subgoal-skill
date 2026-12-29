@@ -469,6 +469,48 @@ class Books(FlowCase):
         self.assertEqual(list(self.top.rglob("pwned")), [])
         self.assertEqual(self.rows()["b"]["fix_note"], "generated")
 
+    MARK = "write(row, Path(row).read_text() + ('OK' if 'grep -q OK' in P else 'NEW')); note('done', 'x')"
+    NEXT = {"files": ["n"], "test": 'grep -q NEW "$1"'}
+
+    def commit(self):
+        self.git("apply", self.out["patch"])
+        self.git("add", "-A")
+        self.git("commit", "-qm", "took it")
+
+    def test_B6_a_second_job_leaves_the_files_of_the_first_alone(self):
+        self.files(self.MARK)
+        self.commit()
+        before = self.rows()
+        value = self.files(self.MARK, self.NEXT)
+        self.assertEqual((value["passed"], value["failing"], len(self.calls())), (["n"], [], 3))
+        self.assertEqual(self.git("apply", "--numstat", self.out["patch"]).split()[2::3], ["n"])
+        self.assertEqual(self.rows() | {"n": None}, before | {"n": None})           # what the first job's command said still stands
+
+    def test_B7_a_file_that_an_agent_adds_is_this_job_s_even_when_an_earlier_job_had_it(self):
+        self.files(self.MARK)
+        self.commit()
+        value = self.files("if row == 'n': write('c', ''); add('a'); add('c')\n" + self.MARK, self.NEXT)
+        self.assertEqual((sorted(value["passed"]), value["failing"]), (["a", "c", "n"], []))
+        self.assertEqual(self.tree("b"), "b\nOK")
+
+    def test_B8_a_job_that_was_cut_goes_on_and_a_new_run_says_what_it_was_not_given(self):
+        cut = {"files": ["a"], "test": FILES["test"]}
+        act = "if row == 'a': write('c', ''); add('c')\nif row == 'c' and (here / 'net').exists(): down('Connection error')\n" + self.MARK
+        (self.repo / "c").write_text("c\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "c")
+        (self.top / "net").write_text("")
+        self.files(act, cut)
+        self.is_(("stopped",), "status")
+        rid = self.out["run"]
+        value = self.files(self.MARK, cut)                                          # a new run, which knows nothing of `c`
+        self.assertEqual((value["passed"], value["failing"], value["not_asked"]), (["a"], [], ["c"]))
+        value = self.files(self.MARK, {"test": FILES["test"]})                      # no list: every file in the logbook
+        self.assertEqual((value["passed"], value["not_asked"]), (["a", "c"], []))
+        (self.top / "net").unlink()
+        self.flow("resume", rid)
+        self.assertEqual((self.out["value"]["passed"], self.out["value"]["not_asked"]), (["a", "c"], []))
+
     def test_B4_a_deleted_row_stops_the_run(self):
         self.files("import sqlite3; db = sqlite3.connect(next((here / 'data/subgoal/flow/books').rglob('*.sqlite'))); db.execute(\"delete from files where id='b'\"); db.commit()")
         self.is_(("stopped", "row b was deleted from the logbook files"), "status", "reason")
