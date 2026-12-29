@@ -66,6 +66,11 @@ def fail(error):
     return step
 
 
+def allowed(argv):
+    """The permission rules on a claude command line."""
+    return json.loads(argv[argv.index("--settings") + 1])["permissions"]["allow"]
+
+
 def gone(marker):
     """True once no running process has `marker` (a unique temp path) in its command line."""
     for _ in range(50):
