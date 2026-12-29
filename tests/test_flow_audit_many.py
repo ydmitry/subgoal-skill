@@ -1,6 +1,7 @@
 """flow/flows/audit-many: one agent a thing, a command that confirms, a second look where something turned up, and the skeptic. The harness is that of test_flow.py."""
 import json
 import unittest
+from pathlib import Path
 
 import test_flow
 
@@ -48,6 +49,20 @@ class AuditMany(test_flow.FlowCase):
     def test_A3_a_second_look_that_finds_nothing_leaves_the_first_findings(self):
         value = self.start("if who == 'look': found(*(['rust'] if id == 'one' else []))\nif who == 'skeptic': judged()")
         self.assertEqual((value["ok"], value["findings"], value["refused"]), (True, {"one": 1, "two": 0}, {}), self.out)
+
+    def test_A5_a_patch_that_is_refused_is_told_and_what_was_found_before_it_stays(self):
+        for stage, item, findings in (("look", "look 1 two", {"one": 2, "two": 0}), ("again", "look 2 two", {"one": 2, "two": 1}), ("skeptic", "skeptic two", {"one": 2, "two": 2})):
+            with self.subTest(stage):
+                value = self.start(f"""
+                    if who == 'look': found('rust' if id == 'one' else 'fi')
+                    if who == 'again': found('mould' if id == 'one' else 'ne')
+                    if who == 'skeptic': judged()
+                    if who == '{stage}': write('notes', id)                         # both agents leave a file of this name
+                """)
+                self.assertEqual((value["ok"], value["findings"], len(value["not_done"])), (False, findings, 1), self.out)
+                self.assertRegex(value["not_done"][0], f"^{item} .*refused.*notes: already exists")
+                patch = value["not_done"][0].split("its patch ")[1].split(": error")[0]
+                self.assertIn("found/two.json", Path(patch).read_text())             # what the agent wrote can still be read there
 
     def test_A4_a_name_with_a_space_and_a_quote_is_one_word(self):
         (self.repo / "things/it's 3").write_text("rust\n")
