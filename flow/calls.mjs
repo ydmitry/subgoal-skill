@@ -29,7 +29,8 @@ export function settle(tree, link) {
     git(tree, '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=flow', '-c', 'user.email=flow@localhost', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'flow: so far')
   return git(tree, 'rev-parse', 'HEAD').trim()
 }
-export function diff(tree, from, link) { git(tree, 'add', '-AN', '--', '.', ...but(tree, link)); return git(tree, 'diff', from, '--binary', '--', '.', ...but(tree, link)) }
+// git writes a patch to its file itself: read as text on the way, every byte that is not UTF-8 would come out as another one
+export function diff(tree, from, link, file) { git(tree, 'add', '-AN', '--', '.', ...but(tree, link)); git(tree, 'diff', from, '--binary', `--output=${file}`, '--', '.', ...but(tree, link)) }
 export function addTree(repo, tree, at, link) {         // link: ignored folders the work needs (node_modules), shared, not copied
   if (fs.existsSync(tree)) { fs.rmSync(tree, { recursive: true, force: true }); git(repo, 'worktree', 'prune') }        // half made: the runtime died here
   git(repo, 'worktree', 'add', '-q', '--detach', tree, at)
@@ -101,7 +102,7 @@ export class Call {
   // it can be made again after a crash. `.end` is the commit it leads to, `in-run` the one the run has.
   patch(record, link) {
     const file = this.file(`${record.id}.patch`), end = settle(this.tree, link)
-    fs.writeFileSync(file + '.end', end); fs.writeFileSync(file, git(this.tree, 'diff', '--binary', this.text('in-run') || this.text('base'), end))
+    fs.writeFileSync(file + '.end', end); git(this.tree, 'diff', '--binary', `--output=${file}`, this.text('in-run') || this.text('base'), end)
     return fs.statSync(file).size ? file : ''
   }
 }
