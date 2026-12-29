@@ -149,6 +149,13 @@ class FeedbackTest(unittest.TestCase):
         (self.dir / "tests" / "new.sh").write_text("grep -q alias app.py\n")        # a test the user adds
         self.assertEqual(self.go("--feedback", "x")[0], 2)
 
+    def test_F7b_what_the_check_did_in_a_protected_folder_does_not_stop_a_follow_up(self):
+        for check in ("echo ok > tests/log; ", "grep -q done app.py && rm -f tests/received || touch tests/received; "):     # it leaves a file; only while it fails
+            (self.dir / "app.py").write_text("todo\n")
+            self.assertEqual(self.go("--goal", "g", "--check", check + DONE, "--protect", "tests", steps=[edit("app.py", "done\n")])[0], 0, check)
+            code, out = self.go("--feedback", "x", steps=[say()])
+            self.assertEqual((code, self.record()["stop_reason"]), (0, "unchecked"), out)
+
     def test_F8_a_second_feedback_keeps_the_first(self):
         self.go("--goal", "THE-GOAL", steps=[say()])
         self.go("--feedback", "FEEDBACK-ONE", steps=[say()])
