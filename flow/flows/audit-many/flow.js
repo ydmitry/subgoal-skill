@@ -10,13 +10,15 @@ const count = async id => { const r = await check('node -e "try { console.log(JS
 
 let open = items
 const not_done = []
+// Git refuses a patch whole, and two agents that leave a file of the same name are enough: what the second one wrote is then in its patch alone
+const put = async (r, item) => { const { ok, tail } = await apply(r.patch); if (!ok) not_done.push(`${item} (git refused its patch ${r.patch}: ${tail.trim()})`) }
 for (let n = 1; n <= looks && open.length; n++) {
   phase(`Look ${n}: ${open.length} of ${items.length}`)
   const had = {}
   for (const id of open) had[id] = await count(id)
   const seen = await parallel(open.map(id => () => subgoal(md(n === 1 ? 'look.md' : 'again.md', { id, what, place: at(args.place, id), found: at(args.found, id), least: had[id] + 1 }), {
     label: `look ${n} ${id}`, isolation: 'worktree', allow, protect, steps: n === 1 ? 3 : 1, check: n === 1 ? confirm(id) : `node "$FLOW_DIR/more.mjs" ${found(id)} ${had[id]} && ${confirm(id)}` })))
-  for (const [i, r] of seen.entries()) if (r?.met) await apply(r.patch); else if (n === 1) not_done.push(open[i])
+  for (const [i, r] of seen.entries()) if (r?.met) await put(r, `look ${n} ${open[i]}`); else if (n === 1) not_done.push(open[i])
   const more = []
   for (const id of open) if (await count(id) > had[id]) more.push(id)
   open = more
@@ -27,7 +29,7 @@ const left = []
 for (const id of items) if (await count(id)) left.push(id)
 const read = await parallel(left.map(id => () => subgoal(md('skeptic.md', { id, what, place: at(args.place, id), found: at(args.found, id) }), {
   label: `skeptic ${id}`, isolation: 'worktree', allow, protect, steps: 2, check: `node "$FLOW_DIR/judged.mjs" ${found(id)} && ${confirm(id)}` })))
-for (const [i, r] of read.entries()) if (r?.met) await apply(r.patch); else not_done.push(`skeptic ${left[i]}`)
+for (const [i, r] of read.entries()) if (r?.met) await put(r, `skeptic ${left[i]}`); else not_done.push(`skeptic ${left[i]}`)
 const refused = {}
 for (const id of left) { const r = await check('node "$FLOW_DIR/judged.mjs" "$1" drop', { argv: [at(args.found, id)] }); if (+r.tail.trim()) refused[id] = +r.tail.trim() }
 const findings = {}
