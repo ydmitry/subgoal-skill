@@ -4,5 +4,5 @@
 up="$(cd "$(dirname "$0")/.." && pwd -P)"; copy=$(mktemp -d "$up/fits.XXXXXX") || exit 2
 trap 'rm -rf -- "$copy"' EXIT
 cp -RP ./. "$copy/" && rm -rf -- "$copy/.git" && cd "$copy" || exit 2
-[ -z "$1" ] || GIT_CEILING_DIRECTORIES="$up" git apply "$1" || exit 3
+[ -z "$1" ] || GIT_CEILING_DIRECTORIES="$up" git apply --whitespace=nowarn "$1" || exit 3
 PYTHONDONTWRITEBYTECODE=1 bash -c "$2" || exit 1

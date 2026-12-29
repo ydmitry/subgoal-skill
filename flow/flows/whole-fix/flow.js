@@ -20,8 +20,8 @@ for (let n = 1; n <= rounds && quiet < LOOK.length; n++) {
   const told = refused.length ? `Already refused, because the report does not ask for it:\n${refused.map(r => `- ${r}`).join('\n')}` : ''
   const h = await subgoal(md('hunt.md', { issue, run, base, look: LOOK[(n - 1) % LOOK.length], told }), { label: `hunt ${n}`, isolation: 'worktree', steps: 1, allow, check: `if ${run}; then echo "every test passes: no gap is proved yet"; exit 1; fi` })
   if (!h.met || !(await apply(h.patch)).ok) { quiet++; continue }
-  const files = (await check('git apply --numstat "$1" | cut -f3', { argv: [h.patch] })).tail.trim().split('\n').filter(Boolean)
-  const undo = () => check('git apply --reverse "$1"', { argv: [h.patch] })
+  const files = (await check('git apply --whitespace=nowarn --numstat "$1" | cut -f3', { argv: [h.patch] })).tail.trim().split('\n').filter(Boolean)
+  const undo = () => check('git apply --whitespace=nowarn --reverse "$1"', { argv: [h.patch] })
   const says = await agent(md('referee.md', { issue, base, files: files.map(f => `- \`${f}\``).join('\n'), claim: h.text }), { label: `referee ${n}`, isolation: 'worktree', ...limit, schema: { type: 'object', properties: { only_tests: { type: 'boolean' }, demanded: { type: 'boolean' }, by: { type: 'string' } }, required: ['only_tests', 'demanded', 'by'] } })
   if (!says?.demanded || !says.only_tests) { await undo(); refused.push((says?.by ?? 'no verdict').slice(0, 300)); quiet++; continue }
   const f = await subgoal(md('more.md', { issue, run, base, by: says.by, files: files.map(x => `- \`${x}\``).join('\n') }), { label: `more ${n}`, isolation: 'worktree', check: run, protect: files, allow })
