@@ -70,7 +70,7 @@ Plain JavaScript in the format of Claude Code's workflow scripts. First `export 
 
 - **`check` is the finish line of one agent.** It must fail before the work: one that passes already ends the run at once, with `met: false` and `reason: 'check_already_passes'`. Skip such items first, with `check()` or a logbook.
 - **An agent with a `check` may run only that command,** plus what `allow` names. One without may run any, whatever `allow` says; with `onlyAllow: true` it may run only what `allow` names. Give a fixer `allow: ['Bash', 'Read']`, which is any command too: one that cannot run the tests breaks them and does not see it.
-- **`protect` names what no command writes into.** A test run that leaves a log or a cache in a protected folder reads as a change of it, ignored by git or not.
+- **`protect` names what no command writes into.** A test run that leaves a log or a cache in a protected folder reads as a change of it, ignored by git or not; only what the `check` leaves before the first step is let through.
 - **After the patches are applied, check the whole again:** each one passed alone.
 - **A script in the flow's folder** is `sh "$FLOW_DIR/check.sh" "$1"`, in `check()`, in `verify` and as an agent's `check`. That folder is a copy outside the agents' worktrees. Inside the script `$FLOW_DIR` is set too.
 - **A check that crashes is not work to do.** Let it exit 1 for "not done" and something else when it breaks, and stop on that, before paying for agents: `if (!r.ok && r.code !== 1) throw new Error(r.tail)`.

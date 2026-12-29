@@ -149,7 +149,7 @@ class Run:
     same_since: int = 0              # the check has printed the same since this step (0: the pre-check)
     chats: list = field(default_factory=list)    # every session that gave an id: who, step, and the command that continues it
     options: dict = field(default_factory=dict)  # the flags as parsed: what a follow-up starts from
-    guarded: dict = field(default_factory=dict)  # --protect path: its hash when the run began
+    guarded: dict = field(default_factory=dict)  # --protect path: its hash when the run began, and the one after the pre-check if that changed it
     pid: int = field(default_factory=os.getpid)
     follows: str | None = None       # a follow-up (feedback.py): the folder of the run before it
     feedback_tested: str | None = None           # by the "check", the "judge" (an opinion) or "no"
@@ -222,7 +222,7 @@ def run_loop(goal, check, workdir, provider: Provider, limits=Limits(), protect=
         run.seconds = round(clock() - start, 1)
         return limits.max_seconds - run.seconds
 
-    guarded = run.guarded = fingerprint(workdir, run.protect)       # setup: hash every --protect path
+    guarded = run.guarded = {p: [digest] for p, digest in fingerprint(workdir, run.protect).items()}      # setup: hash every --protect path
     save(run)
     if after:
         (folder / "notes.md").write_text(after["carried"])
@@ -240,7 +240,8 @@ def run_loop(goal, check, workdir, provider: Provider, limits=Limits(), protect=
 
 def _steps(run, provider, judge, guarded, time_left, planner=None, same_session=False, after=None):
     if run.check is not None:                                       # step 0: the pre-check
-        run.last_check = _check(run, 0)
+        run.last_check = _check(run, 0)                             # what it writes is its own doing: no agent has run yet
+        guarded.update({p: [*guarded[p], digest] for p, digest in fingerprint(run.dir, run.protect).items() if digest not in guarded[p]})
     held = run.last_check is not None and run.last_check.exit_code == 0
     if held and judge is None and not (after and after["check"] == run.check):  # with a judge, or the check of the run before, it guards
         return StopReason.CHECK_ALREADY_PASSES                      # alone, no step could show in it
@@ -339,9 +340,9 @@ def same_failure(a, b):   # NOISE aside; only the end, as a timing that changes 
 
 
 def _moved(run, guarded, who):
-    """True, with run.error set, if a --protect path changed since `guarded` was taken, at the start."""
-    if changed := [p for p, digest in fingerprint(run.dir, run.protect).items() if digest != guarded[p]]:
-        run.error = f"the {who} changed protected paths: " + ", ".join(changed)
+    """True, with run.error set, if a --protect path is in no state that `guarded` holds. Two states: the check writes there, so it is named too."""
+    if changed := [p for p, digest in fingerprint(run.dir, run.protect).items() if digest not in guarded[p]]:
+        run.error = f"the {who} changed protected paths: " + ", ".join(p + " (or the check, which writes there)" * (len(guarded[p]) > 1) for p in changed)
     return bool(changed)
 
 
@@ -383,9 +384,8 @@ def _check(run, step):
     """Run the check and record it as NN/check.txt."""
     result = run_check(run.check, run.dir, CHECK_TIMEOUT_S, step)
     (run.folder / f"{step:02d}").mkdir(exist_ok=True)
-    stopped = "" if result.exit_code is not None else f" (timed out after {CHECK_TIMEOUT_S}s, stopped)"
     (run.folder / f"{step:02d}" / "check.txt").write_text(
-        f"command:   {run.check}\nexit code: {result}{stopped}\nseconds:   {result.seconds:.1f}\n\n"
+        f"command:   {run.check}\nexit code: {result}\nseconds:   {result.seconds:.1f}\n\n"
         f"output (last {TAIL_CAP:,} characters):\n{result.output}")
     return result
 

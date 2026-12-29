@@ -23,7 +23,7 @@ def follow(parser, typed):
         raise ValueError("--feedback is empty (and --run needs it)")
     workdir, accepted = safe_workdir(args.dir), {p.rstrip("/") for p in args.protect}
     saved = _earlier(workdir, args.run)
-    if moved := [p for p, digest in saved["guarded"].items() if fingerprint(workdir, [p])[p] != digest and p.rstrip("/") not in accepted]:
+    if moved := [p for p, digests in saved["guarded"].items() if fingerprint(workdir, [p])[p] not in digests and p.rstrip("/") not in accepted]:
         raise ValueError(f"changed since the earlier run began: {', '.join(moved)}. If that is right, name it again: --protect {moved[0]}")
     parser.set_defaults(**saved["options"])
     args = parser.parse_args(typed)
