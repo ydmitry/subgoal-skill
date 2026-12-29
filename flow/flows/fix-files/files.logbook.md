@@ -40,6 +40,8 @@ Patch in place. The history of a run is its journal.
 |---|---|---|---|---|---|
 | fix | `fix_verified IS NOT 'pass' AND fix_status IS NOT 'skip' AND fix_attempts < 3` | one worker makes the command pass | the command passes | `skip`, with a reason | 3 attempts used |
 
+**Whose rows:** a run works on the files in its `--args`, and on those that agents add while it is at work, whether or not an earlier run had them. The other rows stay as they are: what they say comes from the command of an earlier run. Those still open are named in the result, in `not_asked`. A run without `files` takes every row.
+
 ## Queries
 
     sqlite3 -box <address> "SELECT id, fix_status, fix_verified, fix_attempts FROM files"
