@@ -95,8 +95,12 @@ class FlowCase(unittest.TestCase):
         return self.flow("run", self.script(body), "--dir", self.repo, *(["--args", json.dumps(args)] if args else []), *more)
 
     def calls(self):
+        """What the fake claude was called with; the permission rules stand as words of their own at the end of `argv`."""
         log = self.top / "calls"
-        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        for argv in (c["argv"] for c in calls if "--settings" in c["argv"]):
+            argv += json.loads(argv[argv.index("--settings") + 1])["permissions"]["allow"]
+        return calls
 
     def tree(self, name):
         return (self.top / "data/subgoal/flow/runs" / self.out["run"] / "wt" / name).read_text()

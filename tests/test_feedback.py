@@ -22,7 +22,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from fake import FakeProvider, edit, fail, judges, say
+from fake import FakeProvider, allowed, edit, fail, judges, say
 from subgoal.claude_code import ClaudeCode
 from subgoal.cli import main
 from subgoal.loop import records_home
@@ -86,15 +86,14 @@ class FeedbackTest(unittest.TestCase):
             options = self.record()["options"]
             self.assertEqual((options["model"], options["max_minutes"], options["check"]), (model, 7, DONE))
             self.assertEqual((options["protect"], options["allow"]), (["tests"], ["Bash(ls)"]))      # no repeats, round after round
-        self.assertIn(f"Bash({DONE})", self.built[0].argv)
-        self.assertIn("Bash(ls)", self.built[0].argv)
+        self.assertEqual(allowed(self.built[0].argv), [f"Bash({DONE})", "Bash(ls)"])
         self.assertIn(f"check {DONE}", out)                     # what came from the record is said before anything runs
         self.assertLess(out.index("Bash(ls)"), out.index("subgoal: DONE"))
 
     def test_F3b_a_follow_up_is_as_limited_as_its_run(self):
         self.go("--goal", "g", "--allow", "Bash(ls)", "--only-allow", steps=[say()])
         self.assertEqual(self.go("--feedback", "more", steps=[say()])[0], 0)
-        self.assertEqual(self.built[0].argv[self.built[0].argv.index("--allowedTools") + 1:], ["Bash(ls)"])
+        self.assertEqual(allowed(self.built[0].argv), ["Bash(ls)"])
 
     def test_F4_the_newest_run_with_a_step_is_taken_and_run_names_another(self):
         self.go("--goal", "FIRST", steps=[say()])

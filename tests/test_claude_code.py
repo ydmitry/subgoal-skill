@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from fake import gone
+from fake import allowed, gone
 from subgoal import claude_code
 from subgoal.claude_code import JUDGE_TOOLS, TRACE_CAP, ClaudeCode, parse, tool_trace
 from subgoal.provider import ProviderError
@@ -52,11 +52,21 @@ class ClaudeCodeTest(unittest.TestCase):
         self.assertEqual(argv, ["claude", "-p", "--output-format", "stream-json", "--verbose",
                                 "--permission-mode", "acceptEdits", "--permission-prompts", "none",
                                 "--model", "claude-haiku-5-5",
-                                "--allowedTools", "Bash(make test)", "Edit"])
+                                "--settings", '{"permissions": {"allow": ["Bash(make test)", "Edit"]}}'])
         self.assertEqual(stdin, "THE PROMPT")
         self.assertNotIn("--model", ClaudeCode().argv)
         for unsafe in ("dangerously-skip-permissions", "bypassPermissions"):     # safety regression
             self.assertNotIn(unsafe, " ".join(argv) + provider.describe())
+
+    def test_C1f_a_rule_arrives_whole(self):
+        """`--allowedTools` would cut the first one after `f(2)`: the worker was denied its own check."""
+        rules = ['Bash(python3 -c "import app; assert app.f(2) == 4")', "Bash(test $(cat n) = 3\n grep -q 'é' a)", "Bash(pytest:*)"]
+        argv = ClaudeCode(allow=rules).argv
+        self.assertEqual(allowed(argv), rules)
+        self.assertNotIn("--allowedTools", argv)
+        self.assertIn("é", ClaudeCode(allow=rules).describe())                 # a dry run shows the letter, not its code
+        # claude reads \( in a rule as (, so a rule with a backslash goes in twice: as claude reads it, and as the command it was typed for
+        self.assertEqual(allowed(ClaudeCode(allow=["Read", r"Bash(grep 'f\(' a)"]).argv), ["Read", r"Bash(grep 'f\(' a)", r"Bash(grep 'f\\(' a)"])
 
     def test_C1e_an_event_is_one_line_whatever_characters_it_holds(self):
         for char in "\u2028\u2029\x85":                                     # Python's splitlines() cuts at these, JSON leaves them as they are
@@ -78,8 +88,7 @@ class ClaudeCodeTest(unittest.TestCase):
             provider.run("first", Path("."), 60)
             provider.run("the findings", Path("."), 60, resume="abc-123")
         self.assertNotIn("--resume", seen[0])
-        self.assertEqual(seen[1][:4], ["claude", "-p", "--resume", "abc-123"])
-        self.assertEqual(seen[1][4:], seen[0][2:])                          # the same rights as every other call
+        self.assertEqual(seen[1], [*seen[0], "--resume", "abc-123"])        # the same rights as every other call
         self.assertEqual(ClaudeCode.CONTINUE.format("abc-123"), "claude --resume abc-123")
 
     def test_C1c_no_background_tasks(self):
@@ -109,15 +118,14 @@ class ClaudeCodeTest(unittest.TestCase):
         self.assertEqual(argv, ["claude", "-p", "--output-format", "stream-json", "--verbose",
                                 "--permission-mode", "dontAsk", "--permission-prompts", "none",
                                 "--tools", "Read,Grep,Glob,Bash", "--strict-mcp-config",
-                                "--model", "claude-haiku-5-5", "--allowedTools", *JUDGE_TOOLS])
+                                "--model", "claude-haiku-5-5", "--settings", argv[-1]])
         tools = set(argv[argv.index("--tools") + 1].split(","))
         self.assertEqual(tools, {"Read", "Grep", "Glob", "Bash"})                # no edit tool exists
         for edit_ish in ("Edit", "Write", "NotebookEdit", "MultiEdit"):
             self.assertNotIn(edit_ish, tools)
-        allowed = argv[argv.index("--allowedTools") + 1:]
-        self.assertIn("Bash", allowed)                                         # any command in the folder
+        self.assertEqual(allowed(argv), list(JUDGE_TOOLS))                     # any command in the folder
         for edit_ish in ("acceptEdits", "Edit", "Write", "NotebookEdit", "Bash(rm -rf *)"):
-            self.assertNotIn(edit_ish, argv)                                   # the caller's rules never widen it
+            self.assertNotIn(edit_ish, " ".join(argv))                         # the caller's rules never widen it
         self.assertIn("--strict-mcp-config", argv)                             # no MCP tools
         for unsafe in ("dangerously-skip-permissions", "bypassPermissions"):
             self.assertNotIn(unsafe, " ".join(argv) + provider.describe())
