@@ -411,7 +411,8 @@ the report at the end. The safety section applies unchanged.
   "`npm test` passes"), never "good docs". "The page opens in a browser without errors" works if a headless browser is
   installed (the judge tries Playwright or Chrome); without one it needs a check that drives a
   browser. See [`examples/write-the-docs/GOAL.md`](examples/write-the-docs/GOAL.md).
-- **Protect the finish line.** `--protect` the tests, the check script, anything that must not change.
+- **Protect the finish line.** `--protect` the tests, the check script, anything that must not change. A path that does not exist
+  is not refused, but the dry run, the start of the run and the report name it: a typo, or a pattern such as `'tests/*.py'`, guards nothing.
 - **Stuck in a loop?** Add a sign: one line in the goal that says what not to do.
 
 ## Providers
