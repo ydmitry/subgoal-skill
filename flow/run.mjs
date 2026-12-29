@@ -181,8 +181,8 @@ export async function execute(dir, conf, src, answer, last) {
   if (step) fs.writeFileSync(places, JSON.stringify([...reached]))
   if (answer) say(`the answer was not used: it was for "${answer.to}", and the run stopped before that`)
   const patch = path.join(dir, 'changes.patch')
-  fs.writeFileSync(patch, diff(conf.tree, conf.start, conf.link))
-  if (last) fs.writeFileSync(path.join(dir, 'new.patch'), diff(conf.tree, last, conf.link))     // for someone who took the patch then
+  diff(conf.tree, conf.start, conf.link, patch)
+  if (last) diff(conf.tree, last, conf.link, path.join(dir, 'new.patch'))     // for someone who took the patch then
   // The bill of every start of this run. uncounted: agents that were cut or gave no number; they cost tokens too
   const all = (fs.existsSync(calls) ? fs.readdirSync(calls) : []).flatMap(c => new Call(path.join(calls, c)).records()).filter(r => r.steps), sum = k => all.reduce((n, r) => n + (r[k] ?? 0), 0)
   end = { run: rid, ...end, agents: all.length, tokens: sum('tokens'), cost_usd: Math.round(sum('cost_usd') * 1e4) / 1e4, uncounted: all.filter(r => r.tokens === null).length,
