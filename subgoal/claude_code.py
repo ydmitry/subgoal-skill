@@ -2,6 +2,7 @@
 import json
 import os
 import shlex
+from contextlib import suppress
 
 from .process import run_process
 from .provider import ProviderError, Reply
@@ -22,9 +23,9 @@ class ClaudeCode:
     CONTINUE = "claude --resume {}"
 
     def __init__(self, model=None, allow=(), executable="claude", edit=True, records=None):
+        self.spent = {}          # session: what its chat had cost when its last call ended
         # -p                       headless, and a new session; run(resume=ID) adds --resume ID
-        # stream-json --verbose    one JSON event per line (claude needs --verbose for it): the tool
-        #                          calls, then a result event like the one object `json` prints
+        # stream-json --verbose    one JSON event per line (claude needs --verbose for it), the result event last
         # acceptEdits, --add-dir   file edits and simple file commands, in the folder and in its records (kept outside it) only
         # dontAsk (edit=False)     deny everything the allow list does not name
         # --permission-prompts     nobody is there to answer a prompt, so it is denied
@@ -54,28 +55,29 @@ class ClaudeCode:
             raise ProviderError(f"{self.argv[0]} not found: is Claude Code on PATH?") from None
         if timed_out:
             raise ProviderError(f"no reply within {timeout_s:.0f}s; the call was stopped")
-        return parse(code, out, err, workdir)
+        before = self.spent.get(resume, 0) if resume else 0             # claude reports what the whole chat has cost
+        reply = parse(code, out, err, workdir, before)
+        self.spent[reply.session] = before + (reply.cost_usd or 0)
+        return reply
 
 
-def parse(exit_code, stdout, stderr, workdir=None):
-    """Map claude's output onto a Reply: the last result event of the stream, and the trace from
-    its tool calls (see trace()), or one JSON object (`--output-format json`, no trace). Unusable: ProviderError."""
+def parse(exit_code, stdout, stderr, workdir=None, before=0):
+    """Map claude's output onto a Reply: the last result event of the stream, and the trace from its tool calls (see trace()), or
+    one JSON object (no trace). Unusable: ProviderError. `before`: the chat's cost until this call; claude < 2.1.277 leaves it out."""
     data, trace, events = _json(stdout), None, []
     if not isinstance(data, dict):
         events = [e for e in map(_json, stdout.split("\n")) if isinstance(e, dict)]     # not splitlines(): it cuts at U+2028 and others too
         results = [e for e in events if e.get("type") == "result"]
-        data, trace = (results[-1], tool_trace(events, results[-1].get("permission_denials"), workdir)) if results else (None, None)
-    if not isinstance(data, dict) or exit_code != 0 or data.get("is_error"):
-        said = data.get("result") or "; ".join(map(str, data.get("errors") or [])) \
-            if isinstance(data, dict) else ""
+        data, trace = (results[-1], tool_trace(events, results[-1].get("permission_denials"), workdir)) if results else ({}, None)
+    if not data or exit_code != 0 or data.get("is_error"):
         raw = stdout.strip()[-2000:] if not events else "its result event gave no detail" if data \
             else f"no result event in {len(events)} stream events"    # never the stream: it holds what tools returned
-        detail = said or stderr.strip()[-2000:] or raw or "no output"
+        detail = data.get("result") or "; ".join(map(str, data.get("errors") or [])) or stderr.strip()[-2000:] or raw or "no output"
         raise ProviderError(f"claude -p failed (exit {exit_code}): {detail}")
     usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
     counts = [usage[k] for k in TOKEN_FIELDS if isinstance(usage.get(k), int)]
     return Reply(text=str(data.get("result") or ""), tokens=sum(counts) if counts else None,
-                 cost_usd=data.get("total_cost_usd"), session=data.get(RESUME_ID_KEY), trace=trace)
+                 cost_usd=(cost := data.get("total_cost_usd")) and cost - before * (cost >= before), session=data.get(RESUME_ID_KEY), trace=trace)
 
 
 def tool_trace(events, denials=(), workdir=None):
@@ -109,7 +111,5 @@ def trace(calls, workdir=None):
 
 
 def _json(text):
-    try:
+    with suppress(ValueError):
         return json.loads(text)
-    except ValueError:
-        return None
