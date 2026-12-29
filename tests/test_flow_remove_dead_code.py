@@ -97,6 +97,15 @@ class RemoveDeadCode(test_flow.FlowCase):
         self.is_(("done", 5), "status", "agents")
         self.assertEqual((len(self.out["value"]["removed"]), self.out["value"]["listed_after"]), (5, 0))
 
+    def test_D7b_a_strict_whitespace_setting_refuses_no_removal(self):
+        self.flat("a1")
+        plain = self.env()
+        (self.top / ".gitconfig").write_text("[apply]\n\twhitespace = error\n")     # the user's own: the copy has no .git with settings in it
+        self.env = lambda: plain | {"HOME": str(self.top)}
+        self.start("write('lib.py', 'def used(): return 1  \\n'); said('done', 'removed')")
+        self.is_(("done", 1), "status", "agents")
+        self.assertEqual((len(self.out["value"]["removed"]), self.tree("lib.py")), (1, "def used(): return 1  \n"))
+
     def test_D8_items_that_cannot_be_removed_do_not_crowd_out_the_rest(self):
         self.flat("a1", "a2", "z1", "z2")
         self.start("if name[0] == 'a': said('done', 'removed, promise')\nelse: " + self.FLAT, most=1)

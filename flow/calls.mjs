@@ -11,7 +11,11 @@ const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DOWN = /limit|overloaded|connect|network|ECONN|ENOTFOUND|ETIMEDOUT|fetch failed|\b(429|5\d\d)\b|log ?in|auth|api key|not found: is/i
 const CUT = 'The session before this one was cut off before it finished. Its unfinished work is in the folder: look at it, then finish the goal.'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-export const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] })
+// A diff made here is read by `git apply`, not by a person, so the user's settings must not shape it: a prefix, a colour, a tool such as
+// difftastic or no context make a patch that git refuses, and `apply.whitespace` refuses or changes what an agent wrote.
+const PLAIN = { diff: ['--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', '-U3'], apply: ['--whitespace=nowarn'] }
+export const git = (dir, verb, ...args) => execFileSync('git', ['-C', dir, verb, ...PLAIN[verb] ?? [], ...args],
+  { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_DIFF_OPTS: '' } })     // the one that beats -U3
 export const processes = () => execFileSync('ps', ['-A', '-ww', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1 << 26 })
   .split('\n').map(l => l.match(/^\s*(\d+)\s(.*)$/)).filter(Boolean).map(([, pid, command]) => ({ pid: +pid, command }))
 

@@ -53,6 +53,19 @@ class WholeFix(test_flow.FlowCase):
         self.assertNotIn("test_b", open(self.out["patch"]).read())
         self.is_(("done", 4), "status", "agents")
 
+    def test_W2b_a_strict_whitespace_setting_does_not_keep_what_was_refused(self):
+        (self.repo / "b").write_text("b  \n")
+        self.git("commit", "-qam", "blanks at the end of a line")
+        self.git("config", "apply.whitespace", "error")
+        value = self.start("""
+            if who == 'fix': write('kind.py', WHOLE)
+            if who == 'hunt' and 'REFUSED' not in P: write('test_b.py', "from kind import kind\\nassert kind('x') == 'none'  \\n"); write('b', 'b\\n')
+            if who == 'referee': verdict(only_tests=True, demanded=False, by='REFUSED: nobody promised words')
+        """)
+        self.assertIn("shows it):\n- `b`\n- `test_b.py`\n", self.calls()[2]["prompt"])   # the referee is told the files, and no warning of git's
+        self.assertEqual((value["ok"], self.tree("b")), (True, "b  \n"))
+        self.assertNotIn("test_b", open(self.out["patch"]).read())
+
     def test_W3_a_gap_nobody_can_close_takes_its_test_back(self):
         value = self.start("""
             if who == 'fix': write('kind.py', HALF)
