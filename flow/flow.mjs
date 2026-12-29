@@ -7,11 +7,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { addTree, git, settle } from './calls.mjs'
 import { sha } from './journal.mjs'
+import { leadsBack } from './links.mjs'
 import { record } from './logbook.mjs'
 import { compile, execute, finished, inbox, live, running, stopping } from './run.mjs'
 
 const USAGE = `usage: flow.mjs run FLOW [--dir REPO] [--args JSON] [--model M] [--provider P] [--link node_modules,.venv]
-                         [--max-agents 20] [--minutes 120] [--concurrency 4]
+                         [--leads-back src] [--max-agents 20] [--minutes 120] [--concurrency 4]
        flow.mjs resume RUN [--answer TEXT] [--script FLOW]     go on after a question, a stop, a crash or an edit of the script
        flow.mjs feedback RUN ITEM "your words" [subgoal flags] follow up one finished item; the items beside it keep their results
        flow.mjs items RUN | list [--dir REPO] | parse SCRIPT... | clean RUN
@@ -62,9 +63,11 @@ async function go(dir, text) {
 
 const [verb, target, ...rest] = process.argv.slice(2)
 if (verb === 'run' && target) {
-  const o = options(rest, ['dir', 'args', 'model', 'provider', 'link', 'max-agents', 'minutes', 'concurrency']); let args
+  const o = options(rest, ['dir', 'args', 'model', 'provider', 'link', 'leads-back', 'max-agents', 'minutes', 'concurrency']); let args
   try { args = o.args && JSON.parse(o.args) } catch (e) { quit(`--args: ${e.message}`) }
-  const repo = git(o.dir ?? '.', 'rev-parse', '--show-toplevel').trim(), start = git(repo, 'rev-parse', 'HEAD').trim(), link = o.link?.split(',').map(l => l.replace(/\/+$/, '')) ?? []
+  const repo = git(o.dir ?? '.', 'rev-parse', '--show-toplevel').trim(), start = git(repo, 'rev-parse', 'HEAD').trim()
+  const folders = list => (list ?? '').split(',').filter(Boolean).map(f => f.replace(/\/+$/, '')), link = folders(o.link)
+  const back = leadsBack(repo, link.filter(l => !git(repo, 'ls-tree', start, '--', l)), folders(o['leads-back'])); if (back) quit(back)      // what git has is in the worktree, not linked
   const flow = find(target, repo), name = path.basename(target, '.js'), stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13)
   const dir = path.join(HOME, 'runs', `f-${stamp}-${randomBytes(2).toString('hex')}`), tree = path.join(dir, 'wt')
   fs.mkdirSync(dir, { recursive: true }); take(flow, dir)

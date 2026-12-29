@@ -16,7 +16,7 @@ Save it in the repository as `.flows/<name>/`, or for every repository in `~/.co
 
 | Command | What it does |
 |---|---|
-| `FLOW run NAME --dir REPO --args '{"files":["a.py"]}'` | runs it. Also `--model`, `--link node_modules,.venv` (ignored folders the work needs), `--max-agents 20`, `--minutes 120`, `--concurrency 4` |
+| `FLOW run NAME --dir REPO --args '{"files":["a.py"]}'` | runs it. Also `--model`, `--link node_modules,.venv` (ignored folders the work needs), `--leads-back src` (see What to watch), `--max-agents 20`, `--minutes 120`, `--concurrency 4` |
 | `FLOW resume RUN` | goes on after a crash, an outage, a usage limit or a limit of its own. Finished agents are not paid for again. `--answer "..."` answers its question, `--script NAME` takes an edited script |
 | `FLOW items RUN` | the finished items and how each ended |
 | `FLOW feedback RUN ITEM "the user's words"` | follows up that one item and goes on with the script from there. Items that ran beside it keep their results. While the run is still going, the feedback waits until its script ends |
@@ -74,6 +74,7 @@ Plain JavaScript in the format of Claude Code's workflow scripts. First `export 
 - **After the patches are applied, check the whole again:** each one passed alone.
 - **A script in the flow's folder** is `sh "$FLOW_DIR/check.sh" "$1"`, in `check()`, in `verify` and as an agent's `check`. That folder is a copy outside the agents' worktrees. Inside the script `$FLOW_DIR` is set too.
 - **A check that crashes is not work to do.** Let it exit 1 for "not done" and something else when it breaks, and stop on that, before paying for agents: `if (!r.ok && r.code !== 1) throw new Error(r.tail)`.
+- **A linked folder that leads back into the checkout stops the run before it starts.** With an editable install in `.venv` (`pip install -e`) or a workspace in `node_modules`, the commands would load the checkout's files, not the agents'. Put `PYTHONPATH=src` in front of the command, or leave `node_modules` out of `--link` and install it in the worktree. When the commands do that, or when no agent changes those files, go on with `--leads-back src`.
 - **Keep items small.** An agent that dies goes on from its files in a new session. Put a step that must not happen twice (a push, a message) behind a `check` that sees whether it happened.
 
 ## Ready to run
