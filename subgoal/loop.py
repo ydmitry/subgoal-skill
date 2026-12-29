@@ -169,14 +169,13 @@ def build_prompt(goal, check, protect, notes_path, notes, last, skills=(), plan=
     if check is None and not judged:      # the one step has no loop to explain, and notes only in a follow-up
         keep = f"\nDo not edit these paths (the run stops if they change): {', '.join(protect)}\n" if protect else ""
         return f"{goal.strip()}\n\n{plan}{FINISH_NONE}\n{keep}" + f"\nNOTES FROM THE EARLIER RUN\n{notes}" * bool(notes)
-    new = last is None or last.step == 0
     review = FINISH_JUDGE.format(when="After you stop" if check is None else "Once it exits 0")   # the judge comes second
     finish = review + FIX_CAUSE if check is None else (FINISH_GUARD if follows and held else FINISH_CHECK).format(check=check) + ("\n" + review) * judged
     seen = last_said(last) if last or not follows else "LAST REVIEW (none yet in this follow-up)"
     if skills:                                  # a fresh session knows no skill unless it is told
         seen += (f"\n\nSKILLS EARLIER STEPS USED: {', '.join(skills)}. Invoke them again before you change the work "
                  "(the Skill tool shows where their files are); do not search the disk for them.")
-    no_notes = "(none yet: this is the first step)" if new else "(none: no notes were left)"
+    no_notes = "(none yet: this is the first step)" if last is None or last.step == 0 else "(none: no notes were left)"
     return PROMPT.format(goal=goal.strip(), finish=finish, protected=", ".join(protect) or "(none)", plan=plan,
                          notes_path=notes_path, notes=notes.strip() or no_notes, last=seen)
 
@@ -230,6 +229,11 @@ def run_loop(goal, check, workdir, provider: Provider, limits=Limits(), protect=
         run.stop_reason = _steps(run, provider, judge, guarded, time_left, plan, same_session, after)
     except KeyboardInterrupt:
         run.stop_reason = StopReason.INTERRUPTED
+        _moved(run, guarded, "run")                                 # it may have been cut off before anyone compared: the report says so
+    except ProviderError as error:                                  # the judge's: a worker's is kept in its step, see _steps()
+        run.error, run.stop_reason = f"the judge failed: {error}", StopReason.OUT_OF_TIME if time_left() <= 0 else StopReason.PROVIDER_FAILED
+    if run.stop_reason in (StopReason.OUT_OF_TIME, StopReason.PROVIDER_FAILED) and (first := run.error) and _moved(run, guarded, "run"):
+        run.error, run.stop_reason = f"{run.error}; {first}", StopReason.PROTECTED_FILE_CHANGED     # a call with no reply: nobody had compared
     time_left()
     run.status = "ended"
     save(run)
@@ -288,11 +292,7 @@ def _steps(run, provider, judge, guarded, time_left, planner=None, same_session=
         if judge is not None and met:                               # then the judge, only once the check holds
             if stop := _budget(run, time_left):                     # no judge call past a limit
                 return stop
-            try:
-                run.last_verdict = _judge(run, judge, step, time_left)
-            except ProviderError as error:
-                run.error = f"the judge failed: {error}"
-                return StopReason.OUT_OF_TIME if time_left() <= 0 else StopReason.PROVIDER_FAILED
+            run.last_verdict = _judge(run, judge, step, time_left)  # if it fails, run_loop() ends the run
             if _moved(run, guarded, "judge"):                       # a command it ran moved it
                 return StopReason.PROTECTED_FILE_CHANGED            # before its verdict counts
             met, said = run.last_verdict.met, ", ".join(filter(None, (said, f"judge: {run.last_verdict}")))
