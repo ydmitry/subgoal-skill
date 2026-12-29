@@ -251,5 +251,13 @@ class ClaudeCodeTest(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 10)    # the child sleeps 30 s: stopped, with room for a busy machine
         self.assertTrue(gone(str(sleeper)))
 
+    def test_C6b_a_reply_counts_though_claude_left_a_process_behind(self):
+        folder = Path(tempfile.mkdtemp())
+        claude = folder / "claude"
+        claude.write_text(f"#!{sys.executable}\nimport json, subprocess, sys\nsubprocess.Popen(['sleep', '20'])\n"
+                          "print(json.dumps({'type': 'result', 'result': sys.stdin.read()[-5:]}))")
+        claude.chmod(0o755)
+        self.assertEqual(ClaudeCode(executable=str(claude)).run("p" * 200_000 + "hi é", folder, 8).text, "phi é")
+
 if __name__ == "__main__":
     unittest.main()
