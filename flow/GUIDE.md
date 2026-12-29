@@ -51,7 +51,7 @@ Plain JavaScript in the format of Claude Code's workflow scripts. First `export 
 |---|---|
 | `await subgoal(goal, options)` | one subgoal run. Returns `{ met, reason, text, patch, steps, tested }`. A goal that is not met is an answer, not an error: look at `met` |
 | `await agent(prompt, options)` | the same with no finish line. Returns the agent's text, the object when `schema` is given, or `{ text, patch }` in a worktree |
-| `await check('command "$1"', { argv: [value] })` | runs a command; returns `{ ok, code, tail }`, `tail` being the last 4,000 characters. Values go into `argv`, never into the command text |
+| `await check('command "$1"', { argv: [value] })` | runs a command; returns `{ ok, code, tail }`, `tail` being the last 4,000 characters. Values go into `argv`, never into the command text. What it leaves running, such as a server, goes on and is not waited for |
 | `await apply(r.patch)` | puts a worktree's patch into the run, whole or not at all; returns `{ ok, tail }`. An empty patch is fine |
 | `await parallel([() => ..., ...])`, `await pipeline(items, stage1, ...)` | side by side; one that fails gives null |
 | `md('fix.md', values)` | a text from the folder; a missing value stops the run |

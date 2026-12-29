@@ -216,6 +216,8 @@ These were small fixes, with few runs each, and the models may have seen the rea
   already passes then cannot tell done from not done, so the run ends at once as `check_already_passes`
   (exit 2), and the dry run warns about it. Make it fail first, for example with the failing test. (With
   `--judge` too, a check that already passes does not end the run: see below.)
+  The loop waits for the command, not for what it leaves running: a server goes on, and answers the next check too, so
+  let the command stop its own: `npm start & trap 'kill $!' EXIT; sleep 3; curl -fs localhost:3000/health`.
 - **The same failure.** When a run ends with the check failing the way it did after an earlier step (the same exit
   code and the same last 2,000 characters of output, with timings, clock times, dates and addresses such as `0x7f3a`
   taken out first), the report's check line says so: `exit 2, the same failure since the pre-check` (or `since
