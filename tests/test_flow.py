@@ -282,6 +282,16 @@ class Calls(FlowCase):
         self.assertIn("0 of 1", self.flow("parse", self.script("await ("))["text"])
 
 
+    def test_W7b_a_limit_that_is_no_number_is_refused_before_anything_is_made(self):
+        for flag, bad in (("--concurrency", ("0", "two", "1.5", "-1", "")), ("--max-agents", ("many", "-1", "2.5")), ("--minutes", ("1h", "0", "-5", "Infinity"))):
+            for value in bad:
+                with self.subTest(f"{flag} {value}"):
+                    self.assertEqual(self.run_script("return 1", None, flag, value)["exit"], 2, self.out)
+                    self.assertIn(f"{flag} {value}: ", self.said)
+                    self.assertFalse((self.top / "data").exists())                  # no run, no worktree
+        self.run_script("return 1", None, "--concurrency", "1", "--max-agents", "0", "--minutes", "0.5")
+        self.is_(("done", 1), "status", "value")
+
 class Resume(FlowCase):
     def test_R1_a_question_and_its_answer(self):
         self.claude("text = P.split()[0]")
