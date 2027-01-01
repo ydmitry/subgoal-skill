@@ -62,7 +62,7 @@ Plain JavaScript in the format of Claude Code's workflow scripts. First `export 
 
 ## Options of an agent
 
-`check`, `judge: true`, `protect: ['tests']`, `allow: ['Bash(pytest:*)']`, `onlyAllow: true`, `steps`, `minutes`, `tokens`, `model`, `judgeModel`, `plan: true` are subgoal's flags. Two more belong to the workflow:
+`check`, `judge: true`, `protect: ['tests']`, `allow: ['Bash(pytest:*)']`, `onlyAllow: true`, `steps`, `minutes`, `tokens`, `model`, `judgeModel`, `plan: true` are subgoal's flags. An option that does not exist stops the run. Two more belong to the workflow:
 
 - **`label`** names the item for `feedback`: give each item a short one of its own.
 - **`isolation: 'worktree'`** gives the agent a copy of the files. Agents that edit side by side need it; then `apply` each patch.
