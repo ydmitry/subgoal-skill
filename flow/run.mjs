@@ -14,6 +14,8 @@ export const compile = src =>           // `export const meta` first, then a bod
 // The options of subgoal() and agent(), and the flags of `python3 -m subgoal` they are
 const FLAGS = { check: '--check', steps: '--max-iterations', minutes: '--max-minutes', tokens: '--max-tokens', model: '--model', provider: '--provider',
   judgeModel: '--judge-model', judgeProvider: '--judge-provider', judge: '--judge', plan: '--plan', protect: '--protect', allow: '--allow', onlyAllow: '--only-allow' }
+// The workflow's own. `phase` is one of Claude Code's that only names a group; those that would change the work, such as `effort`, are refused
+const OPTIONS = [...Object.keys(FLAGS), 'label', 'isolation', 'schema', 'phase']
 
 function fits(schema, v, at = 'reply') {        // the part of JSON Schema that scripts use; returns the first problem
   const type = Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v
@@ -88,6 +90,8 @@ export async function execute(dir, conf, src, answer, last) {
     return o.isolation === 'worktree' ? { text: r.text, patch: r.patch } : r.text
   }
   const start = kind => (goal, o = {}) => step(kind, [goal, o], slip => slot(async () => {
+    const odd = Object.keys(o).filter(k => !OPTIONS.includes(k))          // a misspelled `check` would start an agent that nothing checks. A Stop: parallel() makes a null of an error
+    if (odd.length) throw new Stop('stopped', `${label(goal, o)}: no such option: ${odd.join(', ')}. There are ${OPTIONS.join(', ')}. Mend the script, then resume with --script`)
     const isolated = o.isolation === 'worktree', call = place(slip.id, isolated)
     if (isolated && !fs.existsSync(call.file('base'))) {
       const base = settle(conf.tree, conf.link); addTree(conf.repo, call.tree, base, conf.link); fs.writeFileSync(call.file('base'), base)
