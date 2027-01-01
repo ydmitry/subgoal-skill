@@ -1,4 +1,5 @@
 """The contract between the loop and a coding agent. This file is all of it."""
+from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -18,9 +19,8 @@ class ProviderError(Exception):
 
 
 class Provider(Protocol):
-    """The constructor also takes `edit=True`. With False, no session has a tool that edits files, though it
-    may run shell commands, and describe() says so (the judge and the planner). Reply.trace may be None. CONTINUE,
-    if the class has it, is the command a person types in the folder to go on with a session: "tool --flag {}"."""
+    """The constructor also takes `edit=True`. With False, no session has a tool that edits files, though it may run shell commands, and
+    describe() says so (the judge and the planner). CONTINUE, if the class has it, is what a person types in the folder to go on with a session."""
 
     def describe(self) -> str:
         """One line: which tool, model and permissions every call uses (run.json and the report)."""
