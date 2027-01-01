@@ -1,7 +1,7 @@
 # subgoal
 
 [![MIT license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
 
 A small example project by one person, not a product.
 
@@ -49,7 +49,7 @@ a finding meant.
 
 ## Quick start
 
-You need Python 3.10+ and a coding agent that is logged in: Claude Code (the default) or
+You need Python 3.9+ and a coding agent that is logged in: Claude Code (the default) or
 [opencode](https://opencode.ai) (`--provider opencode` for 1.x, `--provider opencode2` for 2).
 There is nothing to install.
 
