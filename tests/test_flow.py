@@ -270,6 +270,19 @@ class Calls(FlowCase):
         self.run_script("return 1", None, "--link", "deps,more")
         self.is_(("done", 1), "status", "value")
 
+    def test_W7c_a_folder_that_no_run_can_start_from_is_named_without_a_stack_trace(self):
+        bare, new = self.top / "bare", self.top / "new"
+        bare.mkdir()
+        new.mkdir()
+        subprocess.run(["git", "init", "-q", new], check=True)
+        for folder, why in ((bare, "not in a git repository"), (self.top / "none", "not in a git repository"), (new, "no commit yet")):
+            with self.subTest(why):
+                self.assertEqual(self.flow("run", self.script("return 1"), "--dir", folder)["exit"], 2, self.out)
+                self.assertIn(why, self.said)
+                self.assertIn(str(folder), self.said)
+                self.assertEqual(len(self.said.strip().splitlines()), 1, self.said)
+                self.assertFalse((self.top / "data").exists())
+
     def test_W7_limits_names_and_bad_input(self):
         self.claude("")
         self.run_script("for (;;) await agent('again')", None, "--max-agents", "2")

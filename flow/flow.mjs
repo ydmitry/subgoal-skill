@@ -34,6 +34,11 @@ function take({ script, folder }, dir) {        // the run keeps its own copy, s
   if (folder) { fs.rmSync(path.join(dir, 'flow'), { recursive: true, force: true }); fs.cpSync(folder, path.join(dir, 'flow'), { recursive: true }) }
   const src = fs.readFileSync(script, 'utf8'); compile(src); fs.writeFileSync(path.join(dir, 'script.js'), src)
 }
+function origin(dir) {                           // the repository a run starts from, and its last commit
+  const ask = (at, why, ...args) => { try { return git(at, 'rev-parse', ...args).trim() } catch (e) { return quit(`${path.resolve(dir)} ${why}${e.code === 'ENOENT' ? ' (git was not found)' : ''}`) } }
+  const repo = ask(dir, 'is not in a git repository: a run starts from the last commit of one, name it with --dir', '--show-toplevel')
+  return { repo, start: ask(repo, 'has no commit yet: a run starts from the last one, so make the first', '--verify', '-q', 'HEAD') }
+}
 function options(rest, allowed) {
   const o = {}
   for (let i = 0; i < rest.length; i += 2) { const k = rest[i].replace(/^--/, ''); if (!allowed.includes(k) || rest[i + 1] === undefined) quit(`${rest[i]}: not an option here, or it has no value\n${USAGE}`); o[k] = rest[i + 1] }
@@ -73,7 +78,7 @@ if (verb === 'run' && target) {
   const o = options(rest, ['dir', 'args', 'model', 'provider', 'link', 'leads-back', 'max-agents', 'minutes', 'concurrency']); let args
   const limits = { minutes: limit(o, 'minutes', 120), maxAgents: limit(o, 'max-agents', 20, true), concurrency: limit(o, 'concurrency', 4, true) }
   try { args = o.args && JSON.parse(o.args) } catch (e) { quit(`--args: ${e.message}`) }
-  const repo = git(o.dir ?? '.', 'rev-parse', '--show-toplevel').trim(), start = git(repo, 'rev-parse', 'HEAD').trim()
+  const { repo, start } = origin(o.dir ?? '.')
   const folders = list => (list ?? '').split(',').filter(Boolean).map(f => f.replace(/\/+$/, '')), link = folders(o.link)
   const back = leadsBack(repo, link.filter(l => !git(repo, 'ls-tree', start, '--', l)), folders(o['leads-back'])); if (back) quit(back)      // what git has is in the worktree, not linked
   const flow = find(target, repo), name = path.basename(target, '.js'), stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13)
