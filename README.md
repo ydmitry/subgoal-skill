@@ -18,7 +18,7 @@ context every call, hard limits, and an honest ending.
 - **Claude Code's built-in `/goal`** is Claude Code only, and its completion "is decided by a
   fresh model rather than the one doing the work", one that "doesn't run commands or read files
   independently". subgoal runs *your* command as the check, protects files, has hard limits,
-  writes every run's records to disk, and drives opencode as well.
+  writes every run's records to disk, and drives Codex and opencode as well.
 - **A bare bash loop** (Ralph) has no check, no budget, no stop reasons and no records.
 - **Who it is for:** people who want a bounded, unattended "make this check pass" loop with a
   real check and a hard budget, and people who want to read a small loop to learn how one works.
@@ -49,7 +49,8 @@ a finding meant.
 
 ## Quick start
 
-You need Python 3.9+ and a coding agent that is logged in: Claude Code (the default) or
+You need Python 3.9+ and a coding agent that is logged in: Claude Code (the default),
+[Codex](https://github.com/openai/codex) (`--provider codex`) or
 [opencode](https://opencode.ai) (`--provider opencode` for 1.x, `--provider opencode2` for 2).
 There is nothing to install.
 
@@ -365,18 +366,26 @@ planner and the judge have no edit tools and may run shell commands in the folde
 them is let into one place more: the folder's records (`--add-dir` for Claude Code, a permission rule for opencode),
 where the worker writes its notes and the judge reads the traces.
 
+The `codex` provider relies on Codex's own sandbox instead, which the operating system enforces. Its worker may run any
+command, and commands and patches write only in the folder, temporary folders and the records; `.git` is read-only, so it
+cannot commit. Its planner and judge read any file and write only temporary folders: Codex keeps its patch tool, and the
+sandbox refuses what that tool writes. No command of either has network access, not even to a server on localhost, so a
+test that starts one fails inside the sandbox; the loop's own `--check` runs outside it. To open the network for the
+worker, set `network_access = true` under `[sandbox_workspace_write]` in `~/.codex/config.toml`. The reasoning effort of
+both comes from that file too, as `model_reasoning_effort = "xhigh"`; subgoal has no flag for it.
+
 - **It runs a coding agent unattended, as you.** The worker edits files in `--dir` and runs
   commands there: with a check, that command and simple file commands (any command with
-  opencode); with no check, any command, and the planner and the judge run
-  commands too. They run as you,
-  unsandboxed, in the folder, so in effect they can run any code you can. Work on a clean git
-  tree or a branch you can reset.
-  Hooks and MCP servers in that folder run too. Each session is your own Claude Code, so it also loads your
-  CLAUDE.md, skills and plugins; my evaluations run Claude Code with `--safe-mode`, so their results do not rest
+  Codex and opencode); with no check, any command, and the planner and the judge run
+  commands too. With Claude Code and opencode they run as you,
+  unsandboxed, in the folder, so in effect they can run any code you can; Codex's sandbox (above) limits what its
+  commands write and reach, not what they read. Work on a clean git tree or a branch you can reset.
+  Hooks and MCP servers in that folder run too. Each session is your own coding agent, so it also loads your
+  instructions file (CLAUDE.md, AGENTS.md), skills and plugins; my evaluations run Claude Code with `--safe-mode`, so their results do not rest
   on my setup.
 - **Never add `--dangerously-skip-permissions`** outside an isolated container with no
   internet access. The project itself never passes it.
-- **Every step spends your Claude subscription usage or API budget.** The limits bound the
+- **Every step spends your subscription usage or API budget.** The limits bound the
   spend; they do not remove it.
 - **A follow-up trusts the earlier run's record.** `--feedback` takes the goal, the check command and the `--allow` rules from
   `run.json`, in a records folder that later workers in the same project may write to. It prints the check, the rules and the
@@ -423,6 +432,7 @@ the report at the end. The safety section applies unchanged.
 | `--provider` | Runs | Notes |
 |---|---|---|
 | `claude-code` (default) | `claude -p`, a new session per call | The worker edits files, runs simple file commands, the check you pass and your `--allow` rules, or, with no check and no `--only-allow`, any shell command and any file read. The judge has no edit tools or MCP servers and may run any shell command. |
+| `codex` | `codex exec`, a new session per call | Both run in Codex's sandbox (see Safety). The worker may run any command. The judge cannot write in the folder; your MCP servers, plugins and ChatGPT apps are off for it. Apps, and the tools that drive your computer or a browser, are off for the worker too. `--allow` is refused. Codex reports no cost, so the report shows it as unknown. |
 | `opencode` | `opencode run` (opencode 1.x), a new session per call | The worker may run any shell command in the folder. The judge has no edit tools, may run any shell command, and loads no plugins. `--allow` is refused. |
 | `opencode2` | `opencode run --standalone` (opencode 2), a new session and a private server per call | The worker's shell commands may not name an absolute path, `..` or `~`. The judge has no edit tools, may run shell commands under the same rule, and ignores the folder's own opencode config. `--allow` is refused. Token counts can miss the last step. |
 
@@ -431,7 +441,7 @@ an opencode worker can have a Claude Code judge. `--judge-model` defaults to `--
 the same, since a model name belongs to one tool; otherwise the judge's tool uses its own default. An opencode
 worker's tool calls go to `NN/trace.md` like Claude Code's (see the skill bullet above).
 
-Works with a recent Claude Code (last tried with 2.1.310), opencode 1.x (1.19.3) and opencode 2 (2.1.4).
+Works with a recent Claude Code (last tried with 2.1.310), Codex (0.180.0, on macOS), opencode 1.x (1.19.3) and opencode 2 (2.1.4).
 For opencode 2 the provider uses `opencode2` if it is on your PATH (its installer adds one), else `opencode`,
 and refuses any binary that does not report version 2.
 Adding another provider is small: see [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -19,8 +19,8 @@ class ProviderError(Exception):
 
 
 class Provider(Protocol):
-    """The constructor also takes `edit=True`. With False, no session has a tool that edits files, though it may run shell commands, and
-    describe() says so (the judge and the planner). CONTINUE, if the class has it, is what a person types in the folder to go on with a session."""
+    """The constructor also takes `edit=True`. With False, no session can edit files (it has no tool for it, or a sandbox refuses), though it may
+    run shell commands, and describe() says so (the judge and the planner). CONTINUE, if the class has it, is what a person types in the folder to go on with a session."""
 
     def describe(self) -> str:
         """One line: which tool, model and permissions every call uses (run.json and the report)."""
