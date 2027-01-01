@@ -59,7 +59,9 @@ async function go(dir, text) {
   if (end.status === 'needs_human') fs.writeFileSync(asked, end.reason)
   if (end.status === 'done') { fs.writeFileSync(mark, settle(conf.tree, conf.link)); fs.rmSync(path.join(dir, 'followed.json'), { force: true }) }
   for (const p of live) if (p.group) try { process.kill(-p.pid, 'SIGKILL') } catch {}        // a command of another branch: nobody is left to read its answer
-  console.log(JSON.stringify(end)); process.exit(end.code)                     // agents of other branches go on; a resume takes what they did
+  // A pipe takes 64 KB at a time: the run ends once its reader has all of it, or has gone. Agents of other branches go on; a resume takes what they did
+  await new Promise(done => { process.stdout.on('error', done); process.stdout.write(JSON.stringify(end) + '\n', done) })
+  process.exit(end.code)
 }
 
 const [verb, target, ...rest] = process.argv.slice(2)
