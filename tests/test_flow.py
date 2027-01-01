@@ -174,6 +174,20 @@ class Calls(FlowCase):
         self.git("apply", "--whitespace=nowarn", self.out["patch"])                 # the run's own patch is of use to the user
         self.assertEqual((self.repo / "a").read_text(), "1\ntwo  \n3\n")
 
+    def test_W7d_an_option_that_does_not_exist_stops_the_run_before_the_agent(self):
+        """A plain error would be no more than a null of parallel()."""
+        self.claude("")
+        for call, bad in (("subgoal('x', { chek: 'false' })", "chek"), ("parallel([() => agent('x', { label: 'one', protected: ['a'] })])", "protected"),
+                          ("agent('x', { effort: 'high' })", "effort")):
+            with self.subTest(bad):
+                self.run_script(f"return await {call}")
+                self.is_(("stopped", 4, 0), "status", "exit", "agents")
+                self.assertIn(bad, self.out["reason"])
+                self.assertIn("protect, ", self.out["reason"])                      # it names the ones there are
+        self.assertEqual(self.calls(), [])
+        self.flow("resume", self.out["run"], "--script", self.script("return (await agent('x', { label: 'one', phase: 'Look', model: undefined })).length"))
+        self.is_(("done", 2), "status", "value")
+
     def test_W5_a_second_pass_starts_from_the_first(self):
         self.claude("write('n', str(int(Path('n').read_text()) + 1))")
         self.run_script("for (let i = 0; i < 3; i++) { const r = await agent('up', { isolation: 'worktree' }); await apply(r.patch) } return 1")
