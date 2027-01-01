@@ -143,6 +143,19 @@ class Calls(FlowCase):
         self.is_(("done", ["plain", {"n": 5}]), "status", "value")
         self.assertEqual(len(self.calls()), 3)                                      # the refused reply was followed up once
 
+    def test_W3b_a_changed_protected_file_fails_an_agent_with_a_schema_too(self):
+        script = """
+            const o = { protect: ['a'], schema: { type: 'object', required: ['n'] } }
+            try { return await agent('count', o) } catch (e) { return e.message }"""
+        for act, calls in (("write('a', 'x'); text = '{\"n\": 5}'", 1), ("write('a', 'x'); text = 'no json'", 1),           # not asked for its reply again
+                           ("if 'refused' in P: write('a', 'x')\ntext = '{\"n\": 5}' if 'refused' in P else 'no json'", 2)):  # changed while it replied again
+            with self.subTest(act):
+                before = len(self.calls())
+                self.claude(act)
+                self.run_script(script)
+                self.assertIn("the worker changed protected paths: a", self.out["value"])
+                self.assertEqual(len(self.calls()) - before, calls)
+
     def test_W4_two_worktrees_side_by_side_and_a_conflict_is_refused_whole(self):
         self.claude("write('a' if 'Make A' in P else 'b', 'new') if 'same' not in P else write('a', P[:9])")
         body = """
