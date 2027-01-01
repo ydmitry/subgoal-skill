@@ -57,6 +57,13 @@ class MigratePart(test_flow.FlowCase):
         self.assertEqual(sorted(c["answer"] for c in self.cases())[-1], "Who?\n")   # ... and in the end all stay, with their answers
         self.assertEqual(len(self.cases()), 10)
 
+    def test_G1b_only_a_plain_yes_is_a_yes(self):
+        self.start("if first: cases(*NAMES)\nelse: write('new/hello.py', GOOD)")
+        self.flow("resume", self.out["run"], "--answer", "Yes, but add a name with a dash. Change that first.")
+        self.is_(("done", 1), "status", "agents")
+        self.assertEqual((self.out["value"]["ok"], self.out["value"]["stage"]), (False, "approval"), self.out)
+        self.assertIn("feedback", self.out["value"]["reason"])
+
     def test_G2_new_code_that_knows_only_the_cases_it_saw_does_not_pass(self):
         self.start("if first: cases(*NAMES)\nelse: write('new/hello.py', BY_HEART)")
         self.yes()
