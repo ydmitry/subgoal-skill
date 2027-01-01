@@ -1,5 +1,6 @@
 """The loop: call the agent, a fresh session per step, until the finish line (a check command, a judge, or the check and then
 the judge) says met or a budget ends the run. Read this file first. Nothing in it knows which agent sits behind a provider."""
+from __future__ import annotations      # Python 3.9, which macOS brings, cannot read `int | None`
 import hashlib
 import json
 import os
@@ -383,10 +384,9 @@ def _plan(run, planner, time_left):
 def _check(run, step):
     """Run the check and record it as NN/check.txt."""
     result = run_check(run.check, run.dir, CHECK_TIMEOUT_S, step)
-    (run.folder / f"{step:02d}").mkdir(exist_ok=True)
-    (run.folder / f"{step:02d}" / "check.txt").write_text(
-        f"command:   {run.check}\nexit code: {result}\nseconds:   {result.seconds:.1f}\n\n"
-        f"output (last {TAIL_CAP:,} characters):\n{result.output}")
+    (home := run.folder / f"{step:02d}").mkdir(exist_ok=True)
+    (home / "check.txt").write_text(f"command:   {run.check}\nexit code: {result}\nseconds:   {result.seconds:.1f}\n\n"
+                                    f"output (last {TAIL_CAP:,} characters):\n{result.output}")
     return result
 
 
