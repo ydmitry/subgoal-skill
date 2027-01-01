@@ -499,6 +499,11 @@ class Resume(FlowCase):
         self.is_(("done", 2), "status", "value")
         self.assertIn("removed", self.flow("clean", calls.parent.name)["text"])
 
+    def test_R6c_nor_does_a_server_that_is_too_busy_as_codex_words_it(self):
+        self.claude("down('We\u2019re currently experiencing high demand, which may cause temporary errors.')")
+        self.run_script("return (await agent('a')).length")
+        self.is_(("stopped",), "status")
+
     def test_R7_what_was_true_before_a_pause_is_looked_at_again(self):
         self.claude("write('a', 'fixed')")
         self.run_script("const c = await check('grep -q a a'); await ask('go on?'); if (!c.ok) await agent('repair'); return c.ok")

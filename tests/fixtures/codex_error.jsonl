@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a2d2eb-cbc3-7363-a64f-aeca3e2bbd88"}
+{"type":"turn.started"}
+{"type":"error","message":"unexpected status 401 Unauthorized: Incorrect API key provided, url: http://127.0.0.1:1/v1/responses"}
+{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized: Incorrect API key provided, url: http://127.0.0.1:1/v1/responses"}}

@@ -252,7 +252,7 @@ class OpenCodeTest(unittest.TestCase):
                              "--dry-run")[0], 0)
         self.assertEqual(list(self.dir.iterdir()), [self.dir / "app.txt"])
         shown = subprocess.run([sys.executable, "-m", "subgoal", "--help"], cwd=ROOT, capture_output=True, text=True)
-        self.assertRegex(shown.stdout, r"--provider \{claude-code,opencode[,}]")
+        self.assertRegex(shown.stdout, r"--provider \{claude-code,codex,opencode[,}]")
 
 
 if __name__ == "__main__":

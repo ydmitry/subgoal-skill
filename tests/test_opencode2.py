@@ -240,7 +240,7 @@ class OpenCode2Test(unittest.TestCase):
         self.assertEqual(cli(*here, "--check", "true", "--allow", "Edit")[0], 2)    # Claude Code rules
         self.assertEqual(list(self.dir.iterdir()), [self.dir / "app.txt"])
         shown = subprocess.run([sys.executable, "-m", "subgoal", "--help"], cwd=ROOT, capture_output=True, text=True)
-        self.assertIn("{claude-code,opencode,opencode2}", shown.stdout)
+        self.assertIn("{claude-code,codex,opencode,opencode2}", shown.stdout)
 
 
 if __name__ == "__main__":

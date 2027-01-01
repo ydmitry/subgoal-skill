@@ -43,7 +43,7 @@ export const finished = dir => {                // the agent calls that are done
 export async function execute(dir, conf, src, answer, last) {
   const rid = path.basename(dir), file = path.join(dir, 'journal.jsonl'), calls = path.join(dir, 'calls'), t0 = Date.now()
   const say = m => console.error(`[flow ${rid}] ${m}`), spent = { tokens: 0 }, unseen = new Map(), slot = pool(conf.concurrency)
-  const tool = path.join(dir, 'book'), books = conf.books, env = { FLOW_DIR: path.join(dir, 'flow') }
+  const tool = path.join(dir, 'book'), books = conf.books, env = { FLOW_DIR: path.join(dir, 'flow'), FLOW_BOOKS: books }     // a sandbox must let agents write there
   const places = path.join(dir, 'reached.json'), reached = new Set(fs.existsSync(places) ? JSON.parse(fs.readFileSync(places, 'utf8')) : [])
   // The items that got feedback since the run was last `done`: what came of it, and the patch to look for in the run
   const told = path.join(dir, 'followed.json'), followed = new Map(fs.existsSync(told) ? JSON.parse(fs.readFileSync(told, 'utf8')) : [])

@@ -42,7 +42,7 @@ It prints one JSON line at the end.
 | `at_work` | the items whose agents go on although the run has ended, because another branch asked or stopped it. `resume` waits for them and takes what they did; `clean` stops them |
 | `agents`, `tokens`, `cost_usd`, `uncounted` | the bill over every start of this run; `uncounted` agents were cut and gave no number |
 
-The defaults in `~/.config/subgoal/flags` apply to every agent of a workflow too. When they or `--provider` name opencode, `allow` and `onlyAllow` limit nothing: they are Claude Code rules.
+The defaults in `~/.config/subgoal/flags` apply to every agent of a workflow too. When they or `--provider` name codex or opencode, `allow` and `onlyAllow` limit nothing: they are Claude Code rules.
 
 ## The script
 

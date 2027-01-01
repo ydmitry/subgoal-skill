@@ -1,0 +1,10 @@
+{"type":"thread.started","thread_id":"01a2d2eb-c865-7ce0-8e8c-b10007aa3646"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_0","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"/bin/zsh -lc \"python3 -c 'import tempfile; tempfile.mkstemp()' && cat app.txt\"","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"/bin/zsh -lc \"python3 -c 'import tempfile; tempfile.mkstemp()' && cat app.txt\"","aggregated_output":"todo\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"app.txt says todo.\nVERDICT: not met"}}
+{"type":"turn.completed","usage":{"input_tokens":3000,"cached_input_tokens":1200,"cache_write_input_tokens":0,"output_tokens":300,"reasoning_output_tokens":90}}

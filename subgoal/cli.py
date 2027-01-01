@@ -6,18 +6,18 @@ import signal
 import sys
 from pathlib import Path
 
-from . import claude_code, opencode, opencode2
+from . import claude_code, codex, opencode, opencode2
 from .feedback import OPTIONS, follow
 from .judge import judge_prompt
 from .loop import CHECK_TIMEOUT_S, Limits, build_prompt, records_home, run_check, run_loop, safe_workdir
 
-PROVIDERS = {"claude-code": claude_code.ClaudeCode, "opencode": opencode.OpenCode, "opencode2": opencode2.OpenCode2}   # one entry each
+PROVIDERS = {"claude-code": claude_code.ClaudeCode, "codex": codex.Codex, "opencode": opencode.OpenCode, "opencode2": opencode2.OpenCode2}
 
 EPILOG = """exit codes: 0 goal_met, unchecked | 1 out_of_iterations, out_of_time, out_of_tokens
             2 bad arguments, check_already_passes | 3 provider_failed, protected_file_changed | 130 interrupted
 records:    ~/.local/share/subgoal/<DIR's path, with - for />/<run-id>/   ($XDG_DATA_HOME, if set)
 defaults:   ~/.config/subgoal/flags, flags as typed here, # for a comment; what you type comes after it and wins
-safety:     the worker edits DIR and runs commands there as you, unsandboxed; the planner and the judge have no
+safety:     the worker edits DIR and runs commands there as you, unsandboxed (codex: sandboxed); planner and judge have no
             edit tools but run commands too (README, "Safety"). Use a clean git tree or a branch, and read the diff."""
 
 
@@ -62,7 +62,7 @@ def parse_args(typed):
     if min(args.max_iterations, args.max_minutes, args.max_tokens or 1) <= 0:
         p.error("limits must be above 0: every run is bounded, and there is no 'unlimited'")
     if (args.only_allow or set(args.allow) - {"Bash", "Read"}) and args.provider != "claude-code":    # those two mean any command: true there already
-        p.error("--allow and --only-allow take Claude Code rules; the opencode worker may already run any command in DIR")
+        p.error(f"--allow and --only-allow take Claude Code rules; the {args.provider} worker may already run any command in DIR")
     return args
 
 
