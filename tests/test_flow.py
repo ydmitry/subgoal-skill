@@ -605,6 +605,14 @@ class Books(FlowCase):
         row = self.rows()["a"]
         self.assertEqual((row["fix_status"], row["fix_verified"], row["fix_attempts"], row["fix_note"]), ("done", "pass", 1, "grep printed OK"))
 
+    def test_B1b_without_its_command_it_says_so_and_starts_no_agent(self):
+        self.claude("")
+        for args in ([], ["--args", "{}"], ["--args", '{"files": ["a"]}']):
+            with self.subTest(args):
+                self.flow("run", "fix-files", "--dir", self.repo, *args)
+                self.is_(("error", 1, 0), "status", "exit", "agents")
+                self.assertIn("--args needs test", self.out["reason"])
+
     def test_B2_a_false_done_comes_back_with_what_the_command_said(self):
         value = self.files("note('done', 'all good'); row == 'b' and write('b', 'OK')")
         self.assertEqual((value["passed"], value["failing"], len(self.calls())), (["b"], ["a"], 4))      # a: three attempts
