@@ -52,6 +52,22 @@ class TestFirst(test_flow.FlowCase):
         self.is_(("done", 1), "status", "agents")
         self.assertEqual((self.out["value"]["ok"], self.out["value"]["stage"]), (False, "approval"))
 
+    def test_E2b_only_a_plain_yes_is_a_yes(self):
+        for said, ok in (("yes?", False), ("Yes if the suite passes", False), ("y", True), (" YES! ", True), ("ok", True), ("yes, go ahead.", True),
+                         ("Yes, but it should also test one and one. Change that first.", False)):
+            with self.subTest(said):
+                self.start("""
+                    more = "    def test_ones(self): self.assertEqual(calc.add(1, 1), 2)\\n"
+                    write('test_bug.py', ADDS + more * ('one and one' in P)) if not fix else write('calc.py', FIXED)""")
+                self.flow("resume", self.out["run"], "--answer", said)
+                self.is_(("done", 1 + ok), "status", "agents")                      # the agent of the fix
+                self.assertEqual(self.out["value"]["ok"], ok, self.out)
+        self.assertEqual(self.out["value"]["stage"], "approval")
+        self.assertIn('feedback on the item "test"', self.out["value"]["reason"])   # it says how to go on, and that works
+        self.flow("feedback", self.out["run"], "test", "also one and one")
+        self.is_(("needs_human", 2), "status", "agents")
+        self.assertIn("test_ones", self.out["reason"])
+
     def test_E3_feedback_changes_the_test_and_asks_again(self):
         self.start("""
             more = "    def test_ones(self): self.assertEqual(calc.add(1, 1), 2)\\n"
