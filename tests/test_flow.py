@@ -207,6 +207,27 @@ class Calls(FlowCase):
         self.assertEqual(self.tree("a"), "LIB")
         self.assertNotIn("deps", Path(self.out["patch"]).read_text())
 
+    def test_W7e_a_flow_js_named_by_its_path_has_its_folder_with_it(self):
+        home = self.top / "greet"
+        home.mkdir()
+        (home / "flow.js").write_text("export const meta = { name: 'greet', description: 'd' }\nconst b = await logbook('rows'); return [md('x.md'), b.file]")
+        (home / "x.md").write_text("hello")
+        (home / "rows.logbook.md").write_text("```sql\nCREATE TABLE rows (id TEXT PRIMARY KEY)\n```")
+        by_folder = self.flow("run", home, "--dir", self.repo)
+        by_path = self.flow("run", home / "flow.js", "--dir", self.repo)
+        self.assertEqual(by_path["status"], "done", self.out)
+        self.assertEqual(by_path["value"], by_folder["value"])                      # the same texts, and the same logbook
+        self.assertIn("/books/greet/", by_path["value"][1])
+        (home / "x.md").write_text("good day")
+        self.flow("resume", by_path["run"], "--script", home / "flow.js")
+        self.assertEqual(self.out["value"][0], "good day")
+
+    def test_W7f_a_flow_js_at_the_top_of_the_repository_does_not_bring_the_repository(self):
+        (self.repo / "flow.js").write_text("export const meta = { name: 't', description: 'd' }\nreturn 1")
+        self.flow("run", self.repo / "flow.js", "--dir", self.repo)
+        self.is_(("done", 1), "status", "value")
+        self.assertFalse((self.top / "data/subgoal/flow/runs" / self.out["run"] / "flow").exists())
+
     def test_W6b_a_linked_folder_that_git_ignores_by_its_plain_name(self):
         (self.repo / "node_modules").mkdir()
         (self.repo / "node_modules" / "lib").write_text("LIB")
