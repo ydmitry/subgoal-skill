@@ -62,7 +62,8 @@ export class Call {
   text(name) { return fs.existsSync(this.file(name)) ? fs.readFileSync(this.file(name), 'utf8') : '' }
   records() {                                                       // every subgoal run of this call, oldest first
     const home = this.file('records')
-    return (fs.existsSync(home) ? fs.readdirSync(home) : []).flatMap(d => fs.readdirSync(path.join(home, d)).map(id => path.join(home, d, id, 'run.json')))
+    return (fs.existsSync(home) ? fs.readdirSync(home, { withFileTypes: true }) : []).filter(d => d.isDirectory()).map(d => d.name)    // macOS leaves a .DS_Store
+      .flatMap(d => fs.readdirSync(path.join(home, d)).map(id => path.join(home, d, id, 'run.json')))
       .filter(f => fs.existsSync(f)).sort().map(f => ({ id: path.basename(path.dirname(f)), ...JSON.parse(fs.readFileSync(f, 'utf8')) }))
   }
   tokens() { return this.records().reduce((n, r) => n + (r.tokens ?? 0), 0) }
