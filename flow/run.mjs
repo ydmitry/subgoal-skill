@@ -73,16 +73,18 @@ export async function execute(dir, conf, src, answer, last) {
   const outcome = (call, o, fed, r = work(call)) => ({ met: r.stop_reason === 'goal_met' || (r.stop_reason === 'unchecked' && r.check !== null), reason: r.stop_reason,
     error: r.error ?? undefined, text: (r.last_words ?? '').trim(), steps: r.steps, tested: fed ? r.feedback_tested : undefined, patch: o.isolation === 'worktree' ? call.patch(r, conf.link) : '' })
   async function shape(kind, call, record, o, fed) {                // what the script gets
+    // agent() has no `met` to look at, so a run that ended badly, as with a changed protected file, is an error, whatever it replied
+    const sound = r => { if (kind === 'agent' && !['unchecked', 'goal_met'].includes(r.stop_reason)) throw new Error(r.error ?? r.stop_reason); return r }
+    sound(record)
     for (let tries = 0; o.schema; tries++) {
       let bad, value; try { value = lastJson(record.last_words ?? ''); bad = fits(o.schema, value) } catch (e) { bad = e.message }
       if (!bad) return kind === 'agent' ? value : { ...outcome(call, o, fed), value }
       if (tries === 2) throw new Error(`no reply fitted the schema: ${bad}`)
       const again = `${AGAIN}${bad}. Change no file. Reply again, ending with one \`\`\`json block that fits the schema.`
-      record = await call.drive(['--feedback', again], call.records().length, hooks)
+      record = sound(await call.drive(['--feedback', again], call.records().length, hooks))
     }
     const r = outcome(call, o, fed)
     if (kind === 'subgoal') return r
-    if (r.reason !== 'unchecked' && !r.met) throw new Error(r.error ?? r.reason)
     return o.isolation === 'worktree' ? { text: r.text, patch: r.patch } : r.text
   }
   const start = kind => (goal, o = {}) => step(kind, [goal, o], slip => slot(async () => {
