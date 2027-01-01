@@ -39,6 +39,12 @@ function options(rest, allowed) {
   for (let i = 0; i < rest.length; i += 2) { const k = rest[i].replace(/^--/, ''); if (!allowed.includes(k) || rest[i + 1] === undefined) quit(`${rest[i]}: not an option here, or it has no value\n${USAGE}`); o[k] = rest[i + 1] }
   return o
 }
+// A limit that is no number would be found out late, or never: nobody is ever let in with a concurrency of 0
+function limit(o, k, usual, whole) {
+  const n = o[k] === undefined ? usual : o[k].trim() && Number(o[k]), least = k === 'max-agents' ? 0 : 1          // no agent at all is a use: it stops before the first
+  if (whole ? Number.isInteger(n) && n >= least : Number.isFinite(n) && n > 0) return n
+  return quit(`--${k} ${o[k]}: has to be ${whole ? `a whole number, ${least} or more` : 'a number above 0'}`)
+}
 const runDir = rid => { const dir = path.join(HOME, 'runs', rid ?? ''); return rid && fs.existsSync(path.join(dir, 'conf.json')) ? dir : quit(`no run ${rid} in ${path.join(HOME, 'runs')}`) }
 const idle = dir => { if (running(dir)) quit(`${path.basename(dir)} is still running`); return dir }
 
@@ -65,6 +71,7 @@ async function go(dir, text) {
 const [verb, target, ...rest] = process.argv.slice(2)
 if (verb === 'run' && target) {
   const o = options(rest, ['dir', 'args', 'model', 'provider', 'link', 'leads-back', 'max-agents', 'minutes', 'concurrency']); let args
+  const limits = { minutes: limit(o, 'minutes', 120), maxAgents: limit(o, 'max-agents', 20, true), concurrency: limit(o, 'concurrency', 4, true) }
   try { args = o.args && JSON.parse(o.args) } catch (e) { quit(`--args: ${e.message}`) }
   const repo = git(o.dir ?? '.', 'rev-parse', '--show-toplevel').trim(), start = git(repo, 'rev-parse', 'HEAD').trim()
   const folders = list => (list ?? '').split(',').filter(Boolean).map(f => f.replace(/\/+$/, '')), link = folders(o.link)
@@ -75,8 +82,7 @@ if (verb === 'run' && target) {
   const dirty = git(repo, 'status', '--porcelain', '--', '.', ':(exclude).flows').split('\n').filter(Boolean).length
   if (dirty) console.error(`[flow] ${dirty} uncommitted changes in ${repo} are not part of this run: it starts from the last commit`)
   addTree(repo, tree, start, link)
-  const conf = { repo, tree, start, link, books: path.join(HOME, 'books', name, `${path.basename(repo)}-${sha(repo).slice(0, 6)}`), args, defaults: { model: o.model, provider: o.provider },
-    minutes: +(o.minutes ?? 120), maxAgents: +(o['max-agents'] ?? 20), concurrency: +(o.concurrency ?? 4) }
+  const conf = { repo, tree, start, link, books: path.join(HOME, 'books', name, `${path.basename(repo)}-${sha(repo).slice(0, 6)}`), args, defaults: { model: o.model, provider: o.provider }, ...limits }
   fs.writeFileSync(path.join(dir, 'conf.json'), JSON.stringify(conf, null, 1))
   fs.writeFileSync(path.join(dir, 'book'), `#!/bin/sh\n# what an agent runs to write in a logbook\nverb="$1"; name="$2"; shift 2\nexec '${process.execPath}' '${SELF}' "book-$verb" '${conf.books}'/"$name.sqlite" "$@"\n`, { mode: 0o755 })
   await go(dir)
