@@ -16,7 +16,9 @@ if (!c.met) return { ok: false, stage: 'cases', reason: c.reason, said: c.text }
 const recorded = await check(same('record', cases, ask_old))
 if (!recorded.ok) throw new Error(recorded.tail)
 const said = await ask(`${recorded.tail.trim()}\n\nIs this what the new code has to do too? Answer yes, or send feedback on the item "cases" with what to add, change or leave out.`)
-if (!/^\s*y(es)?\b/i.test(said)) return { ok: false, stage: 'approval', said }
+// A yes with more words after it asks for something: it is no yes
+if (!/^\s*(y|yes|ok|okay)[\s,.!]*(please|thanks|thank you|go ahead)?[\s.!]*$/i.test(said))
+  return { ok: false, stage: 'approval', said, reason: 'only a plain yes goes on; to have something changed first, send it as feedback on the item "cases", which asks again' }
 const split = await check(same('hold', cases))
 if (!split.ok) throw new Error(split.tail)
 log(split.tail.trim())

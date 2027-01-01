@@ -22,7 +22,9 @@ const said = await ask([
   others.ok && `The agent also made these files:\n${others.tail}`,
   text.tail,
   `${now.ok ? 'It passes, with the fix that is in place' : 'It fails now with'}:\n${now.tail.slice(-1500)}`].filter(Boolean).join('\n\n'))
-if (!/^\s*y(es)?\b/i.test(said)) return { ok: false, stage: 'approval', said }
+// A yes with more words after it asks for something: it is no yes
+if (!/^\s*(y|yes|ok|okay)[\s,.!]*(please|thanks|thank you|go ahead)?[\s.!]*$/i.test(said))
+  return { ok: false, stage: 'approval', said, reason: 'only a plain yes goes on; to have something changed first, send it as feedback on the item "test", which asks again' }
 
 phase('The fix')
 const f = now.ok && (await check(run)).ok ? { met: true, reason: 'passes already' }      // feedback on the test after the fix: nothing left to do
