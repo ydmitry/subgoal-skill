@@ -1,0 +1,24 @@
+{"type":"thread.started","thread_id":"01a2d2eb-c2be-7ad0-9b1c-543d30262b6d"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'cat app.txt'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'cat app.txt'","aggregated_output":"todo\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_0","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_2","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_3","type":"command_execution","command":"/bin/zsh -lc 'echo out > /w/outside/o'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_3","type":"command_execution","command":"/bin/zsh -lc 'echo out > /w/outside/o'","aggregated_output":"Command denied by sandbox","exit_code":1,"status":"failed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_4","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_5","type":"file_change","changes":[{"path":"/w/project/new.txt","kind":"add"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_5","type":"file_change","changes":[{"path":"/w/project/new.txt","kind":"add"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_4","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_6","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_7","type":"file_change","changes":[{"path":"/w/project/app.txt","kind":"update"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_7","type":"file_change","changes":[{"path":"/w/project/app.txt","kind":"update"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_6","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_8","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_9","type":"command_execution","command":"/bin/zsh -lc 'grep -q done app.txt && echo ok'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_9","type":"command_execution","command":"/bin/zsh -lc 'grep -q done app.txt && echo ok'","aggregated_output":"ok\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_8","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_10","type":"agent_message","text":"I made app.txt say done."}}
+{"type":"turn.completed","usage":{"input_tokens":6000,"cached_input_tokens":2400,"cache_write_input_tokens":0,"output_tokens":600,"reasoning_output_tokens":180}}

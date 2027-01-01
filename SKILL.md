@@ -1,11 +1,11 @@
 ---
 name: subgoal
-description: Use for a task in a folder that needs more than a few tool calls and should end at a finish line the agent cannot talk past. It runs a coding agent (Claude Code or opencode) headless under a hard budget and keeps a record of every step. With a check command (ideally a test suite) done means the command exits 0, and a fresh session follows only while it still fails. With no check it runs one step that nothing verifies (--plan adds a read-only plan first), unless --judge asks a model for its opinion after each step. With both, the judge is asked once the check passes. --feedback follows up a finished run with the user's remarks. For the same work over a list of items, or stages to run again, it has workflows, saved scripts whose agents are such runs.
+description: Use for a task in a folder that needs more than a few tool calls and should end at a finish line the agent cannot talk past. It runs a coding agent (Claude Code, Codex or opencode) headless under a hard budget and keeps a record of every step. With a check command (ideally a test suite) done means the command exits 0, and a fresh session follows only while it still fails. With no check it runs one step that nothing verifies (--plan adds a read-only plan first), unless --judge asks a model for its opinion after each step. With both, the judge is asked once the check passes. --feedback follows up a finished run with the user's remarks. For the same work over a list of items, or stages to run again, it has workflows, saved scripts whose agents are such runs.
 ---
 
 # subgoal: a bounded loop toward a checkable goal
 
-`python3 -m subgoal`, in this skill's folder, calls `claude -p` in fresh sessions until a check command exits 0 or a budget ends.
+`python3 -m subgoal`, in this skill's folder, calls `claude -p` (or, with `--provider`, Codex or opencode) in fresh sessions until a check command exits 0 or a budget ends.
 
 ## 1. Pick the finish line, then write the goal
 
@@ -32,7 +32,7 @@ description: Use for a task in a folder that needs more than a few tool calls an
 
 Pass the project folder as an absolute `--dir`, never `$HOME` or `/`. Show the user the dry run's provider command(s) and
 first prompt, and get a yes. Then run it without `--dry-run`, as a background command. Options: `--max-iterations N` (4),
-`--max-minutes M` (30), `--max-tokens T`, `--model NAME`, `--provider P` (`opencode` or `opencode2`: that tool and its models do the work), `--judge-model NAME` and `--judge-provider P` (judge and planner; default: the worker's), `--plan`, `--same-session` (on demand: later steps continue the worker's own chat with what the check or the judge said; in the maintainer's page evaluations a fresh session did as well and cost less, so it is off by default). An observation, not a rule: on small bug fixes there, one run of a stronger `--model` sometimes beat a loop or a workflow on a small one, and sometimes did no better than the small one alone; which is better for a task shows only when both are tried.
+`--max-minutes M` (30), `--max-tokens T`, `--model NAME`, `--provider P` (`codex`, `opencode` or `opencode2`: that tool and its models do the work), `--judge-model NAME` and `--judge-provider P` (judge and planner; default: the worker's), `--plan`, `--same-session` (on demand: later steps continue the worker's own chat with what the check or the judge said; in the maintainer's page evaluations a fresh session did as well and cost less, so it is off by default). An observation, not a rule: on small bug fixes there, one run of a stronger `--model` sometimes beat a loop or a workflow on a small one, and sometimes did no better than the small one alone; which is better for a task shows only when both are tried.
 
 ## 3. Read the result
 
@@ -50,7 +50,7 @@ You are told when the background command exits. Read its report (its `records` l
 ## Safety
 
 The loop runs a coding agent unattended, as the user, unsandboxed, in `--dir`: it edits files and
-runs the check, or, with no check, any command. The planner and the judge have no edit tool, but a command can still change files, and the loop checks only `--protect` paths. Hooks and MCP servers
+runs the check, or, with no check, any command. The planner and the judge have no edit tool, but a command can still change files, and the loop checks only `--protect` paths. `codex` instead runs in its own sandbox: no network (a test that starts a server fails inside it; the loop's `--check` runs outside), no commits, and a judge that cannot write in `<dir>`. Hooks and MCP servers
 there run too. Use a clean git tree or a branch, and read the diff.
 
 ## Do not

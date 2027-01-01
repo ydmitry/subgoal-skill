@@ -14,6 +14,7 @@ Read in this order:
 | [`subgoal/feedback.py`](subgoal/feedback.py) | What `--feedback` takes from the earlier run's record, and what it refuses. |
 | [`subgoal/judge.py`](subgoal/judge.py) | The judge's prompt and the strict parse of its verdict line. |
 | [`subgoal/claude_code.py`](subgoal/claude_code.py) | The `claude -p` command line, its judge variant (no edit tools), and how its JSON events become a `Reply` with a trace of the tool calls. |
+| [`subgoal/codex.py`](subgoal/codex.py) | The same for `codex exec`: permissions from its sandbox, its JSON events as a `Reply`. |
 | [`subgoal/opencode.py`](subgoal/opencode.py) | The same for `opencode run` (opencode 1): permissions as one config, JSON events as a `Reply`. |
 | [`subgoal/opencode2.py`](subgoal/opencode2.py) | opencode 2: another command line and rule format, the same events (it reuses `opencode.parse`). |
 | [`subgoal/cli.py`](subgoal/cli.py) | The arguments, the `PROVIDERS` registry, `--dry-run`. |
@@ -42,14 +43,15 @@ They need no model and take about a minute, most of it the workflows (`tests/tes
 [`tests/test_loop.py`](tests/test_loop.py) and [`tests/test_judge.py`](tests/test_judge.py) map
 every stop reason to the tests that reach it. The provider tests parse recorded real outputs
 from [`tests/fixtures`](tests/fixtures), and the opencode tests start a fake `opencode`
-program: a small script that records how it was called and plays back those outputs.
+program: a small script that records how it was called and plays back those outputs. The Codex tests do the same.
 
-Three optional test files, one for Claude Code and one per opencode major version, run the real program against a scripted local model, never a real
-one, to show that the worker edits inside the folder only and that the judge is offered no edit
-tool yet can run a command:
+Four optional test files, for Claude Code, Codex and each opencode major version, run the real program against a scripted local model, never a real
+one, to show that the worker edits inside the folder only and that the judge cannot edit
+yet can run a command:
 
 ```bash
 SUBGOAL_TEST_CLAUDE=/path/to/claude python3 -m unittest discover -s tests -p test_claude_real.py
+SUBGOAL_TEST_CODEX=/path/to/codex python3 -m unittest discover -s tests -p test_codex_real.py
 SUBGOAL_TEST_OPENCODE=/path/to/opencode1 python3 -m unittest discover -s tests -p test_opencode_real.py
 SUBGOAL_TEST_OPENCODE2=/path/to/opencode2 python3 -m unittest discover -s tests -p test_opencode2_real.py
 ```
@@ -68,10 +70,11 @@ enforces it. If a change needs more lines, something else should get simpler fir
 A provider is a class that satisfies [`subgoal/provider.py`](subgoal/provider.py):
 
 - Its constructor takes `model`, `allow` and `edit=True`. With `edit=False`, no session it
-  starts has an edit, write or patch tool, whatever `allow` says, but it may run shell commands
-  in the folder; the judge is built this way. Nothing stops such a command from writing a file:
-  the judge's prompt asks it to leave the work as it is, and the loop checks the `--protect`
-  paths after it.
+  starts can edit the files, whatever `allow` says, but it may run shell commands in the folder;
+  the judge is built this way. It has no edit, write or patch tool, or, as with Codex, a sandbox
+  refuses what that tool writes. Without such a sandbox nothing stops a command from writing a
+  file: the judge's prompt asks it to leave the work as it is, and the loop checks the
+  `--protect` paths after it.
 - `describe()` returns one line: the tool, model and permissions every call will use.
 - `run(prompt, workdir, timeout_s)` starts a **new** session in `workdir`, never resumes an
   old one, enforces the timeout, and returns a `Reply`. Anything unusable raises

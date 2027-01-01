@@ -12,7 +12,7 @@ const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ASK = 'from subgoal.cli import parse_args; print(parse_args(["--dir", ".", "--goal", "-"]).provider)'
 export const usual = () => { try { return execFileSync('python3', ['-c', ASK], { cwd: PACKAGE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return 'claude-code' } }
 // A provider error that is not the agent's fault: the run stops, and a resume goes on. Any other one fails that call alone.
-const DOWN = /limit|overloaded|connect|network|ECONN|ENOTFOUND|ETIMEDOUT|fetch failed|\b(429|5\d\d)\b|log ?in|auth|api key|not found: is/i
+const DOWN = /limit|overloaded|high demand|connect|network|ECONN|ENOTFOUND|ETIMEDOUT|fetch failed|\b(429|5\d\d)\b|log ?in|auth|api key|not found: is/i
 const CUT = 'The session before this one was cut off before it finished. Its unfinished work is in the folder: look at it, then finish the goal.'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 // A diff made here is read by `git apply`, not by a person, so the user's settings must not shape it: a prefix, a colour, a tool such as
