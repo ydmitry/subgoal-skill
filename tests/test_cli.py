@@ -1,4 +1,5 @@
 """The command line: dry run, argument guards, and the size budget of the core."""
+import ast
 import io
 import os
 import pty
@@ -277,6 +278,17 @@ class CliTest(unittest.TestCase):
         self.assertIn(f"rewrite {self.records}/<run-id>/notes.md in full", out)
         self.assertEqual(out.count(f"--add-dir {self.records} "), 3)                # the worker, the planner and the judge may reach them
         self.assertNotIn(".subgoal", out)
+
+    def test_S0_python_3_9_can_read_every_annotation(self):
+        """It is the Python of macOS, and has no `int | None`. Newer ones cannot show that, so look for the import, and ask 3.9 where there is one."""
+        for f in CORE.glob("*.py"):
+            notes = [getattr(n, k, None) for n in ast.walk(ast.parse(f.read_text())) for k in ("annotation", "returns")]
+            if any(isinstance(b, ast.BinOp) for note in notes if note for b in ast.walk(note)):
+                self.assertIn("\nfrom __future__ import annotations", f.read_text(), f.name)
+        for python in filter(None, map(shutil.which, ("/usr/bin/python3", "python3.9"))):
+            with self.subTest(python):
+                done = subprocess.run([python, "-B", "-m", "subgoal", "--dir", self.dir, "--goal", "x", "--dry-run"], cwd=CORE.parent, capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr[-500:])
 
     def test_S1_size_budget(self):
         def count(f):
