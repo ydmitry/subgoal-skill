@@ -26,7 +26,10 @@ const places = repo => [repo && path.join(repo, '.flows'), path.join(process.env
 function find(target, repo) {
   for (const p of [target, ...places(repo).map(d => path.join(d, target))]) {
     if (fs.existsSync(path.join(p, 'flow.js'))) return { script: path.join(p, 'flow.js'), folder: path.resolve(p) }
-    if (p.endsWith('.js') && fs.existsSync(p)) return { script: p }
+    if (p.endsWith('.js') && fs.existsSync(p)) {                    // a flow.js brings the texts beside it, unless the whole repository is beside it
+      const folder = path.dirname(fs.realpathSync(p))
+      return path.basename(p) === 'flow.js' && folder !== repo ? { script: p, folder } : { script: p }
+    }
   }
   return quit(`no flow ${target}: looked for a script, a folder with flow.js, and that name in ${places(repo).join(', ')}`)
 }
@@ -69,7 +72,7 @@ if (verb === 'run' && target) {
   const repo = git(o.dir ?? '.', 'rev-parse', '--show-toplevel').trim(), start = git(repo, 'rev-parse', 'HEAD').trim()
   const folders = list => (list ?? '').split(',').filter(Boolean).map(f => f.replace(/\/+$/, '')), link = folders(o.link)
   const back = leadsBack(repo, link.filter(l => !git(repo, 'ls-tree', start, '--', l)), folders(o['leads-back'])); if (back) quit(back)      // what git has is in the worktree, not linked
-  const flow = find(target, repo), name = path.basename(target, '.js'), stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13)
+  const flow = find(target, repo), name = path.basename(flow.folder && target.endsWith('.js') ? flow.folder : target, '.js'), stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13)
   const dir = path.join(HOME, 'runs', `f-${stamp}-${randomBytes(2).toString('hex')}`), tree = path.join(dir, 'wt')
   fs.mkdirSync(dir, { recursive: true }); take(flow, dir)
   const dirty = git(repo, 'status', '--porcelain', '--', '.', ':(exclude).flows').split('\n').filter(Boolean).length
