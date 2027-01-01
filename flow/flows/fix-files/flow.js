@@ -1,5 +1,6 @@
 export const meta = { name: 'fix-files', description: 'One worker per open row of a logbook, until a command passes on every row' }
 // args: test (a command with the file as $1), files (a list; without it, every file in the logbook)
+if (!args?.test) throw new Error('--args needs test (a command with the file as $1)')
 const files = await logbook('files', { only: args.files })
 await files.add((args.files ?? []).map(id => ({ id })))
 
