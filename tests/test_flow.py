@@ -400,6 +400,18 @@ class Resume(FlowCase):
         self.is_(("done",), "status")
         self.assertEqual(self.out["value"]["passed"], ["a", "b"])
 
+    def test_R6b_a_file_that_the_finder_left_among_the_records_does_not_stop_a_resume(self):
+        self.claude("down('API Error: 529 overloaded_error')")
+        self.run_script("return (await agent('a')).length")
+        self.is_(("stopped",), "status")
+        calls = self.top / "data/subgoal/flow/runs" / self.out["run"] / "calls"
+        for folder in (calls, *calls.glob("*"), *calls.glob("*/records"), *calls.glob("*/records/*")):
+            (folder / ".DS_Store").write_text("")                                   # as macOS does in a folder that somebody opened
+        self.claude("")
+        self.flow("resume", self.out["run"])
+        self.is_(("done", 2), "status", "value")
+        self.assertIn("removed", self.flow("clean", calls.parent.name)["text"])
+
     def test_R7_what_was_true_before_a_pause_is_looked_at_again(self):
         self.claude("write('a', 'fixed')")
         self.run_script("const c = await check('grep -q a a'); await ask('go on?'); if (!c.ok) await agent('repair'); return c.ok")
