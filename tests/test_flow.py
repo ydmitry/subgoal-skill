@@ -135,6 +135,22 @@ class Calls(FlowCase):
         self.run_script("return (await check(args)).tail", "echo é; echo late > >(sleep 0.3; cat); printf 'x%.0s' {1..5000}; echo é")
         self.is_(("x" * 3993 + "é\nlate\n",), "value")
 
+    def test_W8_a_long_result_arrives_whole_at_a_reader_that_is_slow(self):
+        flow = subprocess.Popen(["node", FLOW, "run", self.script("return 'x'.repeat(400000)"), "--dir", self.repo], env=self.env(), cwd=self.repo,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        time.sleep(2)                                                               # the pipe is full by now, and nobody has read from it
+        out, _ = flow.communicate(timeout=60)
+        self.assertEqual((flow.returncode, len(json.loads(out)["value"])), (0, 400000))
+
+    def test_W8b_a_reader_that_has_gone_does_not_hide_how_the_run_ended(self):
+        flow = subprocess.Popen(["node", FLOW, "run", self.script("await ask('?'.repeat(400000))"), "--dir", self.repo], env=self.env(), cwd=self.repo,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        flow.stdout.close()
+        said = flow.stderr.read()
+        flow.stderr.close()
+        self.assertEqual(flow.wait(timeout=60), 3, said)
+        self.assertNotIn("EPIPE", said)
+
     def test_W3_agent_returns_text_or_what_the_schema_asks(self):
         self.claude("text = 'plain' if 'JSON Schema' not in P else 'no json' if 'refused' not in P else '```json\\n{\"n\": 5}\\n```'")
         self.run_script("""
